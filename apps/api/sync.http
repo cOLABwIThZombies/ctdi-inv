@@ -1,0 +1,146 @@
+# @name login
+POST http://localhost:3000/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@ctdi.local",
+  "senha": "trocar123"
+}
+
+@token = {{login.response.body.token}}
+
+### 1. Enviar um lote como se viesse do celular offline
+POST http://localhost:3000/sync/eventos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "eventos": [
+    {
+      "clienteEventoId": "11111111-1111-4111-8111-111111111111",
+      "ativoCodigo": "0020",
+      "tipo": "MUDANCA_LOCAL",
+      "campo": "local",
+      "de": null,
+      "para": "Estoque B",
+      "ocorridoEm": "2026-08-12T09:00:00.000Z"
+    },
+    {
+      "clienteEventoId": "22222222-2222-4222-8222-222222222222",
+      "ativoCodigo": "0021",
+      "tipo": "MUDANCA_STATUS",
+      "campo": "status",
+      "de": "EM_ESTOQUE",
+      "para": "EM_USO",
+      "ocorridoEm": "2026-08-12T09:01:00.000Z"
+    }
+  ]
+}
+
+### 2. Enviar O MESMO lote de novo — o teste mais importante daqui
+###    Esperado: aceitos vazio, duplicados com os dois ids
+POST http://localhost:3000/sync/eventos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "eventos": [
+    {
+      "clienteEventoId": "11111111-1111-4111-8111-111111111111",
+      "ativoCodigo": "0020",
+      "tipo": "MUDANCA_LOCAL",
+      "campo": "local",
+      "de": null,
+      "para": "Estoque B",
+      "ocorridoEm": "2026-08-12T09:00:00.000Z"
+    },
+    {
+      "clienteEventoId": "22222222-2222-4222-8222-222222222222",
+      "ativoCodigo": "0021",
+      "tipo": "MUDANCA_STATUS",
+      "campo": "status",
+      "de": "EM_ESTOQUE",
+      "para": "EM_USO",
+      "ocorridoEm": "2026-08-12T09:01:00.000Z"
+    }
+  ]
+}
+
+### 3. Etiqueta que não existe — rejeitada, sem derrubar o resto
+POST http://localhost:3000/sync/eventos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "eventos": [
+    {
+      "clienteEventoId": "33333333-3333-4333-8333-333333333333",
+      "ativoCodigo": "8888",
+      "tipo": "MUDANCA_LOCAL",
+      "campo": "local",
+      "para": "Estoque C",
+      "ocorridoEm": "2026-08-12T09:05:00.000Z"
+    },
+    {
+      "clienteEventoId": "44444444-4444-4444-8444-444444444444",
+      "ativoCodigo": "0022",
+      "tipo": "MUDANCA_LOCAL",
+      "campo": "local",
+      "para": "Estoque C",
+      "ocorridoEm": "2026-08-12T09:06:00.000Z"
+    }
+  ]
+}
+
+### 4. Chegada atrasada: evento ANTIGO no campo que já mudou
+###    Esperado: aceito (entra no histórico), mas o local NÃO volta
+POST http://localhost:3000/sync/eventos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "eventos": [
+    {
+      "clienteEventoId": "55555555-5555-4555-8555-555555555555",
+      "ativoCodigo": "0020",
+      "tipo": "MUDANCA_LOCAL",
+      "campo": "local",
+      "para": "Local Antigo",
+      "ocorridoEm": "2026-08-12T08:00:00.000Z"
+    }
+  ]
+}
+
+### 5. Confirme: o 0020 deve continuar em "Estoque B"
+GET http://localhost:3000/ativos/0020
+Authorization: Bearer {{token}}
+
+### 6. Mas o histórico registra a leitura atrasada
+GET http://localhost:3000/ativos/0020/historico
+Authorization: Bearer {{token}}
+
+### 7. Campo não permitido — rejeitado pela lista fechada
+POST http://localhost:3000/sync/eventos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "eventos": [
+    {
+      "clienteEventoId": "66666666-6666-4666-8666-666666666666",
+      "ativoCodigo": "0023",
+      "tipo": "EDICAO",
+      "campo": "criadoEm",
+      "para": "2020-01-01",
+      "ocorridoEm": "2026-08-12T09:10:00.000Z"
+    }
+  ]
+}
+
+### 8. Baixar tudo (primeira sincronização do aparelho)
+GET http://localhost:3000/sync/ativos
+Authorization: Bearer {{token}}
+
+### 9. Baixar só o que mudou depois de uma data
+GET http://localhost:3000/sync/ativos?desde=2026-08-12T00:00:00.000Z
+Authorization: Bearer {{token}}

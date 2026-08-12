@@ -1,0 +1,106 @@
+### Faça o login primeiro e copie o token
+# @name login
+POST http://localhost:3000/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@ctdi.local",
+  "senha": "trocar123"
+}
+
+@token = {{login.response.body.token}}
+
+### Listar os 50 primeiros
+GET http://localhost:3000/ativos
+Authorization: Bearer {{token}}
+
+### Buscar digitando só "1" — deve achar o 0001
+GET http://localhost:3000/ativos?q=1
+Authorization: Bearer {{token}}
+
+### Só os que ainda não têm etiqueta de produto
+GET http://localhost:3000/ativos?semSerial=true&tamanho=5
+Authorization: Bearer {{token}}
+
+### Bipar a etiqueta CTDI
+GET http://localhost:3000/ativos/0001
+Authorization: Bearer {{token}}
+
+### Nomear e alocar o ativo
+PATCH http://localhost:3000/ativos/0001
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nome": "Monitor 24 polegadas",
+  "categoria": "Telas",
+  "local": "Bancada 3",
+  "status": "EM_USO"
+}
+
+### Vincular a etiqueta do fabricante
+POST http://localhost:3000/ativos/0001/vincular
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "serial": "LN-32AB7"
+}
+
+### Bipar o SERIAL — deve devolver o mesmo ativo 0001
+GET http://localhost:3000/ativos/LN-32AB7
+Authorization: Bearer {{token}}
+
+### Tentar vincular o mesmo serial em outro ativo — deve dar 409
+POST http://localhost:3000/ativos/0002/vincular
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "serial": "LN-32AB7"
+}
+
+### Histórico do 0001 — mostra tudo que foi feito acima
+GET http://localhost:3000/ativos/0001/historico
+Authorization: Bearer {{token}}
+
+### Mover cinco ativos de uma vez
+POST http://localhost:3000/ativos/lote
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "codigos": ["0010", "0011", "0012", "0013", "0014"],
+  "campo": "local",
+  "valor": "Estoque A"
+}
+
+### Rodar o lote de novo — deve responder atualizados: 0
+POST http://localhost:3000/ativos/lote
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "codigos": ["0010", "0011", "0012", "0013", "0014"],
+  "campo": "local",
+  "valor": "Estoque A"
+}
+
+### Opções para os filtros do painel
+GET http://localhost:3000/ativos/opcoes
+Authorization: Bearer {{token}}
+
+### Etiqueta inexistente — deve dar 404
+GET http://localhost:3000/ativos/9999
+Authorization: Bearer {{token}}
+
+### Próximo rolo de etiquetas (só ADMIN)
+POST http://localhost:3000/ativos/faixa
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "de": 201,
+  "ate": 400,
+  "nome": ""
+}

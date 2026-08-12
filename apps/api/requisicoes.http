@@ -1,0 +1,59 @@
+### Prova de vida (rota pública)
+GET http://localhost:3000/saude
+
+### Login — copie o "token" da resposta para a variável abaixo
+# @name login
+POST http://localhost:3000/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@ctdi.local",
+  "senha": "trocar123"
+}
+
+@token = {{login.response.body.token}}
+
+### Quem está logado
+GET http://localhost:3000/auth/eu
+Authorization: Bearer {{token}}
+
+### Sem token — deve responder 401
+GET http://localhost:3000/auth/eu
+
+### Listar usuários (só ADMIN)
+GET http://localhost:3000/auth/usuarios
+Authorization: Bearer {{token}}
+
+### Criar um operador
+POST http://localhost:3000/auth/usuarios
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nome": "Operador Bancada",
+  "email": "bancada@ctdi.local",
+  "senha": "bancada2026",
+  "papel": "OPERADOR"
+}
+
+### Senha curta — deve responder 400 com o campo apontado
+POST http://localhost:3000/auth/usuarios
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nome": "Teste",
+  "email": "teste@ctdi.local",
+  "senha": "123",
+  "papel": "OPERADOR"
+}
+
+### Trocar a senha do admin (faça isso de verdade)
+POST http://localhost:3000/auth/trocar-senha
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "senhaAtual": "trocar123",
+  "novaSenha": "escolha-uma-senha-forte"
+}
