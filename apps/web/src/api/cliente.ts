@@ -47,3 +47,41 @@ export async function requisicao<T>(
   }
   return dados as T;
 }
+
+/**
+ * Baixa um arquivo da API.
+ *
+ * Não dá para usar um link comum: a rota exige o cabeçalho de
+ * autorização, e um link não manda cabeçalho. Então buscamos o
+ * conteúdo e criamos o download na memória do navegador.
+ */
+export async function baixarArquivo(
+  caminho: string,
+  nomeArquivo: string,
+  token: string | null
+): Promise<void> {
+  const resposta = await fetch("/api" + caminho, {
+    headers: token ? { Authorization: "Bearer " + token } : {},
+  });
+
+  if (!resposta.ok) {
+    const texto = await resposta.text();
+    let corpo: any = null;
+    try {
+      corpo = texto ? JSON.parse(texto) : null;
+    } catch {
+      corpo = null;
+    }
+    throw new ErroApi(resposta.status, corpo, mensagemDe(corpo, resposta.status));
+  }
+
+  const conteudo = await resposta.blob();
+  const url = URL.createObjectURL(conteudo);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = nomeArquivo;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}

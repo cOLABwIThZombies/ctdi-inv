@@ -6,20 +6,39 @@ import {
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import {
+  ROTULO_STATUS,
   normalizarCodigo,
   type AtualizarAtivo,
   type CriarFaixa,
   type EdicaoEmLote,
   type FiltroAtivos,
+  type StatusAtivo,
 } from "@ctdi/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { montarEvento, tipoPorCampo } from "../eventos/registro";
+import { montarCsv } from "./csv";
+
+/** Teto da exportação. Acima disso o navegador engasga antes do banco. */
+const LIMITE_EXPORTACAO = 10000;
+
+const COLUNAS_CSV = [
+  { chave: "codigo", titulo: "Etiqueta CTDI" },
+  { chave: "serial", titulo: "Etiqueta do produto" },
+  { chave: "nome", titulo: "Equipamento" },
+  { chave: "categoria", titulo: "Categoria" },
+  { chave: "local", titulo: "Local" },
+  { chave: "status", titulo: "Status" },
+  { chave: "responsavel", titulo: "Responsável" },
+  { chave: "obs", titulo: "Observações" },
+  { chave: "atualizadoEm", titulo: "Última atualização" },
+];
 
 @Injectable()
 export class AtivosService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async listar(f: FiltroAtivos) {
+  /** Mesma regra de filtro para listar e para exportar. */
+  private montarFiltro(f: FiltroAtivos): Prisma.AtivoWhereInput {
     const where: Prisma.AtivoWhereInput = {};
 
     if (f.status) where.status = f.status;
@@ -40,6 +59,12 @@ export class AtivosService {
       ];
     }
 
+    return where;
+  }
+
+  async listar(f: FiltroAtivos) {
+    const where = this.montarFiltro(f);
+
     const [itens, total] = await this.prisma.$transaction([
       this.prisma.ativo.findMany({
         where,
@@ -51,6 +76,29 @@ export class AtivosService {
     ]);
 
     return { itens, total, pagina: f.pagina, tamanho: f.tamanho };
+  }
+
+  /**
+   * Exporta TUDO que os filtros selecionam, ignorando a paginação.
+   * O relatório que a diretoria pede é a lista inteira; ninguém cola
+   * sete páginas de CSV numa planilha.
+   */
+  async exportarCsv(f: FiltroAtivos) {
+    const itens = await this.prisma.ativo.findMany({
+      where: this.montarFiltro(f),
+      orderBy: { codigo: "asc" },
+      take: LIMITE_EXPORTACAO,
+    });
+
+    return montarCsv(
+      COLUNAS_CSV,
+      itens.map((a) => ({
+        ...a,
+        // Quem abre a planilha lê "Em uso", não "EM_USO".
+        status: ROTULO_STATUS[a.status as StatusAtivo] ?? a.status,
+        atualizadoEm: a.atualizadoEm.toLocaleString("pt-BR"),
+      }))
+    );
   }
 
   /**
@@ -79,8 +127,7 @@ export class AtivosService {
     const atual = await this.prisma.ativo.findUnique({ where: { codigo } });
     if (!atual) throw new NotFoundException("Ativo não encontrado");
 
-    // Só registra no histórico o que realmente mudou. Salvar sem alterar
-    // nada não deve poluir a auditoria.
+    // Só registra no histórico o que realmente mudou.
     const eventos = Object.entries(dados)
       .filter(([campo, novo]) => {
         const antigo = (atual as any)[campo];
@@ -134,9 +181,8 @@ export class AtivosService {
             tipo: "VINCULO",
             usuarioId,
             campo: "serial",
-            // Guardar o serial anterior é o que forma a cadeia de peças
-            // que já passaram por este patrimônio. Troca de tela fica
-            // rastreável sem tabela extra.
+            // Guardar o serial anterior forma a cadeia de peças que já
+            // passaram por este patrimônio, sem tabela extra.
             de: atual.serial,
             para: serial,
           }),
@@ -177,7 +223,13 @@ export class AtivosService {
 
     const atuais = await this.prisma.ativo.findMany({
       where: { codigo: { in: codigos } },
-      select: { codigo: true, status: true, local: true, categoria: true, responsavel: true },
+      select: {
+        codigo: true,
+        status: true,
+        local: true,
+        categoria: true,
+        responsavel: true,
+      },
     });
 
     const faltando = codigos.filter((c) => !atuais.some((a) => a.codigo === c));
@@ -272,7 +324,6 @@ export class AtivosService {
     });
   }
 
-  /** Valores existentes, para o front montar os filtros sem chutar. */
   async opcoes() {
     const [locais, categorias] = await Promise.all([
       this.prisma.ativo.findMany({

@@ -1,4 +1,14 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from "@nestjs/common";
 import {
   AtualizarAtivo as EsquemaAtualizar,
   CriarFaixa as EsquemaCriarFaixa,
@@ -21,11 +31,19 @@ export class AtivosController {
   constructor(private readonly ativos: AtivosService) {}
 
   // ATENÇÃO À ORDEM: rotas fixas precisam vir antes de :codigo,
-  // senão o Nest interpreta "opcoes" como se fosse um código.
+  // senão o Nest interpreta "exportar" como se fosse um código.
 
   @Get("opcoes")
   opcoes() {
     return this.ativos.opcoes();
+  }
+
+  /** Planilha com tudo que os filtros selecionam, não só a página aberta. */
+  @Get("exportar")
+  @Header("Content-Type", "text/csv; charset=utf-8")
+  @Header("Content-Disposition", 'attachment; filename="ativos-ctdi.csv"')
+  exportar(@Query(new ZodPipe(EsquemaFiltro)) filtro: FiltroAtivos) {
+    return this.ativos.exportarCsv(filtro);
   }
 
   @Get()
@@ -50,7 +68,6 @@ export class AtivosController {
     return this.ativos.criarFaixa(dados, usuario.sub);
   }
 
-  /** Endpoint da bipada: aceita etiqueta CTDI ou serial do fabricante. */
   @Get(":codigo")
   porEtiqueta(@Param("codigo") codigo: string) {
     return this.ativos.porEtiqueta(codigo);

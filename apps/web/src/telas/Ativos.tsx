@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ROTULO_STATUS, type StatusAtivo } from "@ctdi/shared";
-import { requisicao } from "../api/cliente";
+import { baixarArquivo, requisicao } from "../api/cliente";
 import { useSessao, useTrataExpiracao } from "../auth/sessao";
 import { Ficha } from "./Ficha";
+import { BarraLote } from "./BarraLote";
+import "../lote.css";
 
 type Ativo = {
   codigo: string;
@@ -31,6 +33,9 @@ export function Ativos() {
   const [semSerial, setSemSerial] = useState(false);
   const [pagina, setPagina] = useState(1);
   const [aberto, setAberto] = useState<string | null>(null);
+  const [marcados, setMarcados] = useState<string[]>([]);
+  const [baixando, setBaixando] = useState(false);
+  const [erroDownload, setErroDownload] = useState<string | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -62,8 +67,44 @@ export function Ativos() {
     if (consulta.error) trataExpiracao(consulta.error);
   }, [consulta.error]);
 
+  // Trocar de página ou de filtro limpa a seleção: manter marcado o que
+  // saiu da tela leva a aplicar mudança em coisa que ninguém está vendo.
+  useEffect(() => {
+    setMarcados([]);
+  }, [parametros.toString()]);
+
   const dados = consulta.data;
   const ultimaPagina = dados ? Math.max(1, Math.ceil(dados.total / dados.tamanho)) : 1;
+  const daPagina = dados?.itens.map((a) => a.codigo) ?? [];
+  const todosMarcados = daPagina.length > 0 && daPagina.every((c) => marcados.includes(c));
+
+  function alternar(codigo: string) {
+    setMarcados((atuais) =>
+      atuais.includes(codigo)
+        ? atuais.filter((c) => c !== codigo)
+        : [...atuais, codigo]
+    );
+  }
+
+  async function exportar() {
+    setErroDownload(null);
+    setBaixando(true);
+    try {
+      const p = new URLSearchParams(parametros);
+      p.delete("pagina");
+      p.delete("tamanho");
+      const hoje = new Date().toISOString().slice(0, 10);
+      await baixarArquivo(
+        "/ativos/exportar?" + p.toString(),
+        "ativos-ctdi-" + hoje + ".csv",
+        token
+      );
+    } catch (e: any) {
+      setErroDownload(e.message);
+    } finally {
+      setBaixando(false);
+    }
+  }
 
   return (
     <>
@@ -107,6 +148,17 @@ export function Ativos() {
         </label>
       </div>
 
+      <div className="acoes-lista">
+        <span style={{ color: "var(--fraco)", fontSize: 14 }}>
+          {dados ? dados.total + (dados.total === 1 ? " ativo" : " ativos") : "…"}
+        </span>
+        <span className="espaco" />
+        {erroDownload && <span style={{ fontSize: 13 }}>{erroDownload}</span>}
+        <button className="botao discreto" onClick={exportar} disabled={baixando}>
+          {baixando ? "Gerando…" : "Exportar planilha"}
+        </button>
+      </div>
+
       <div className="cartao">
         {consulta.isError && <p className="aviso">{(consulta.error as Error).message}</p>}
         {consulta.isPending && <p className="aviso">Carregando ativos…</p>}
@@ -121,6 +173,16 @@ export function Ativos() {
           <table className="tabela">
             <thead>
               <tr>
+                <th className="col-marcar">
+                  <input
+                    type="checkbox"
+                    checked={todosMarcados}
+                    onChange={(e) =>
+                      setMarcados(e.target.checked ? daPagina : [])
+                    }
+                    aria-label="Selecionar todos desta página"
+                  />
+                </th>
                 <th style={{ width: 110 }}>Etiqueta</th>
                 <th>Equipamento</th>
                 <th className="esconde-mobile">Local</th>
@@ -130,20 +192,19 @@ export function Ativos() {
             </thead>
             <tbody>
               {dados.itens.map((a) => (
-                <tr
-                  key={a.codigo}
-                  className="clicavel"
-                  tabIndex={0}
-                  onClick={() => setAberto(a.codigo)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setAberto(a.codigo);
-                    }
-                  }}
-                >
-                  <td><span className="codigo">{a.codigo}</span></td>
-                  <td>
+                <tr key={a.codigo}>
+                  <td className="col-marcar" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={marcados.includes(a.codigo)}
+                      onChange={() => alternar(a.codigo)}
+                      aria-label={"Selecionar " + a.codigo}
+                    />
+                  </td>
+                  <td className="clicavel" onClick={() => setAberto(a.codigo)}>
+                    <span className="codigo">{a.codigo}</span>
+                  </td>
+                  <td className="clicavel" onClick={() => setAberto(a.codigo)}>
                     {a.nome || <span className="vazio">sem nome</span>}
                     {a.responsavel && (
                       <div style={{ fontSize: 13, color: "var(--fraco)" }}>
@@ -151,13 +212,13 @@ export function Ativos() {
                       </div>
                     )}
                   </td>
-                  <td className="esconde-mobile">
+                  <td className="esconde-mobile clicavel" onClick={() => setAberto(a.codigo)}>
                     {a.local || <span className="vazio">—</span>}
                   </td>
-                  <td className="esconde-mobile serial">
+                  <td className="esconde-mobile serial clicavel" onClick={() => setAberto(a.codigo)}>
                     {a.serial || <span className="vazio">não vinculada</span>}
                   </td>
-                  <td>
+                  <td className="clicavel" onClick={() => setAberto(a.codigo)}>
                     <span className={"selo " + a.status}>{ROTULO_STATUS[a.status]}</span>
                   </td>
                 </tr>
@@ -166,11 +227,12 @@ export function Ativos() {
           </table>
         )}
 
+        <BarraLote selecionados={marcados} aoLimpar={() => setMarcados([])} />
+
         {dados && (
           <div className="paginacao">
             <span>
-              {dados.total} {dados.total === 1 ? "ativo" : "ativos"}
-              {dados.total > 0 && " · página " + dados.pagina + " de " + ultimaPagina}
+              {dados.total > 0 && "página " + dados.pagina + " de " + ultimaPagina}
             </span>
             <span className="espaco" />
             <button
