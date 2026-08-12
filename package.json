@@ -1,0 +1,23 @@
+{
+  "name": "ctdi-inv",
+  "private": true,
+  "scripts": {
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "shared:build": "pnpm --filter @ctdi/shared build",
+    "shared:dev": "pnpm --filter @ctdi/shared dev",
+    "api:dev": "pnpm --filter api start:dev",
+    "db:migrate": "pnpm --filter api exec prisma migrate dev",
+    "db:seed": "pnpm --filter api exec prisma db seed",
+    "db:studio": "pnpm --filter api exec prisma studio",
+    "test": "pnpm --filter @ctdi/shared test run"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "prisma",
+      "esbuild",
+      "bcrypt"
+    ]
+  }
+}

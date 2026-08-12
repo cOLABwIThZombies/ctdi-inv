@@ -1,0 +1,131 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Papel {
+  OPERADOR
+  ADMIN
+}
+
+enum StatusAtivo {
+  EM_ESTOQUE
+  EM_USO
+  MANUTENCAO
+  EMPRESTADO
+  BAIXADO
+}
+
+enum TipoEvento {
+  CADASTRO
+  EDICAO
+  VINCULO
+  DESVINCULO
+  MUDANCA_STATUS
+  MUDANCA_LOCAL
+  CONFERENCIA
+}
+
+model Usuario {
+  id        String   @id @default(uuid())
+  nome      String
+  email     String   @unique
+  senhaHash String
+  papel     Papel    @default(OPERADOR)
+  ativo     Boolean  @default(true)
+  criadoEm  DateTime @default(now())
+
+  eventos          Evento[]
+  conferencias     Conferencia[]
+  conferenciaItens ConferenciaItem[]
+}
+
+model Ativo {
+  /// Etiqueta CTDI, sempre 4 dígitos com zero à esquerda: "0001"
+  codigo String @id
+
+  /// Etiqueta do fabricante. Nulo até alguém vincular na bancada.
+  serial String? @unique
+
+  nome        String      @default("")
+  categoria   String?
+  local       String?
+  status      StatusAtivo @default(EM_ESTOQUE)
+  responsavel String?
+  obs         String?
+
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  eventos          Evento[]
+  conferenciaItens ConferenciaItem[]
+
+  @@index([status])
+  @@index([local])
+  @@index([categoria])
+}
+
+/// Log append-only. Nunca sofre UPDATE nem DELETE: o estado atual do
+/// ativo é só um cache do último evento de cada campo.
+model Evento {
+  id String @id @default(uuid())
+
+  /// UUID gerado no aparelho. É o que impede bipada duplicada quando
+  /// a fila offline sobe duas vezes.
+  clienteEventoId String @unique
+
+  ativoCodigo String
+  ativo       Ativo  @relation(fields: [ativoCodigo], references: [codigo], onDelete: Restrict)
+
+  tipo  TipoEvento
+  campo String?
+  de    String?
+  para  String?
+
+  usuarioId String
+  usuario   Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+
+  /// Hora do relógio do aparelho, informada pelo cliente.
+  ocorridoEm DateTime
+
+  /// Hora em que o servidor recebeu. Difere de ocorridoEm no offline.
+  registradoEm DateTime @default(now())
+
+  @@index([ativoCodigo, ocorridoEm(sort: Desc)])
+  @@index([registradoEm])
+}
+
+model Conferencia {
+  id        String    @id @default(uuid())
+  nome      String?
+  abertaEm  DateTime  @default(now())
+  fechadaEm DateTime?
+
+  abertaPorId String
+  abertaPor   Usuario @relation(fields: [abertaPorId], references: [id], onDelete: Restrict)
+
+  itens ConferenciaItem[]
+
+  @@index([fechadaEm])
+}
+
+model ConferenciaItem {
+  id String @id @default(uuid())
+
+  conferenciaId String
+  conferencia   Conferencia @relation(fields: [conferenciaId], references: [id], onDelete: Cascade)
+
+  ativoCodigo String
+  ativo       Ativo  @relation(fields: [ativoCodigo], references: [codigo], onDelete: Restrict)
+
+  usuarioId String
+  usuario   Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+
+  vistoEm DateTime @default(now())
+
+  @@unique([conferenciaId, ativoCodigo])
+}
