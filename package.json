@@ -7,6 +7,7 @@
     "shared:build": "pnpm --filter @ctdi/shared build",
     "shared:dev": "pnpm --filter @ctdi/shared dev",
     "api:dev": "pnpm --filter api start:dev",
+    "web:dev": "pnpm --filter web dev",
     "db:migrate": "pnpm --filter api exec prisma migrate dev",
     "db:seed": "pnpm --filter api exec prisma db seed",
     "db:studio": "pnpm --filter api exec prisma studio",
