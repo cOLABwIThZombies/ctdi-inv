@@ -65,3 +65,12 @@ export type ConteudoToken = {
   iat: number;
   exp: number;
 };
+
+/**
+ * Usada pelo administrador quando alguém esquece a senha. Não pede a
+ * senha atual justamente porque a pessoa não a tem mais.
+ */
+export const RedefinirSenha = z.object({
+  novaSenha: senha,
+});
+export type RedefinirSenha = z.infer<typeof RedefinirSenha>;

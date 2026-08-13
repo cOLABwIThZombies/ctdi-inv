@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   UnauthorizedException,
@@ -58,7 +59,7 @@ export class AuthService {
 
   async listarUsuarios(): Promise<UsuarioPublico[]> {
     const usuarios = await this.prisma.usuario.findMany({
-      orderBy: { nome: "asc" },
+      orderBy: [{ ativo: "desc" }, { nome: "asc" }],
     });
     return usuarios.map((u) => this.semSenha(u));
   }
@@ -79,12 +80,34 @@ export class AuthService {
     return { ok: true };
   }
 
-  async desativar(usuarioId: string): Promise<UsuarioPublico> {
-    // Desativa em vez de apagar: o usuário é dono de eventos no histórico,
-    // e o histórico não pode ficar órfão.
+  /**
+   * Redefinição pelo administrador, para quem esqueceu a senha.
+   * Não exige a senha antiga — quem pede não a tem.
+   */
+  async redefinirSenha(alvoId: string, novaSenha: string): Promise<UsuarioPublico> {
     const usuario = await this.prisma.usuario.update({
-      where: { id: usuarioId },
-      data: { ativo: false },
+      where: { id: alvoId },
+      data: { senhaHash: await hash(novaSenha, 10) },
+    });
+    return this.semSenha(usuario);
+  }
+
+  async definirAtivo(
+    alvoId: string,
+    ativo: boolean,
+    quemPediu: string
+  ): Promise<UsuarioPublico> {
+    // Sem esta trava, um administrador sozinho consegue se desativar e
+    // deixar o sistema sem ninguém que possa criar usuários.
+    if (alvoId === quemPediu && !ativo) {
+      throw new BadRequestException("Você não pode desativar a si mesmo");
+    }
+
+    // Desativa em vez de apagar: o usuário é dono de eventos no
+    // histórico, e o histórico não pode ficar órfão.
+    const usuario = await this.prisma.usuario.update({
+      where: { id: alvoId },
+      data: { ativo },
     });
     return this.semSenha(usuario);
   }

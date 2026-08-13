@@ -2,10 +2,12 @@ import { Body, Controller, Delete, Get, Param, Post } from "@nestjs/common";
 import {
   CriarUsuario as EsquemaCriarUsuario,
   Login as EsquemaLogin,
+  RedefinirSenha as EsquemaRedefinir,
   TrocarSenha as EsquemaTrocarSenha,
   type ConteudoToken,
   type CriarUsuario,
   type Login,
+  type RedefinirSenha,
   type TrocarSenha,
 } from "@ctdi/shared";
 import { ZodPipe } from "../comum/zod.pipe";
@@ -54,8 +56,23 @@ export class AuthController {
   }
 
   @ExigePapel("ADMIN")
+  @Post("usuarios/:id/senha")
+  redefinir(
+    @Param("id") id: string,
+    @Body(new ZodPipe(EsquemaRedefinir)) dados: RedefinirSenha
+  ) {
+    return this.auth.redefinirSenha(id, dados.novaSenha);
+  }
+
+  @ExigePapel("ADMIN")
+  @Post("usuarios/:id/reativar")
+  reativar(@Param("id") id: string, @UsuarioAtual() usuario: ConteudoToken) {
+    return this.auth.definirAtivo(id, true, usuario.sub);
+  }
+
+  @ExigePapel("ADMIN")
   @Delete("usuarios/:id")
-  desativar(@Param("id") id: string) {
-    return this.auth.desativar(id);
+  desativar(@Param("id") id: string, @UsuarioAtual() usuario: ConteudoToken) {
+    return this.auth.definirAtivo(id, false, usuario.sub);
   }
 }

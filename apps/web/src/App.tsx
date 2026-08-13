@@ -5,6 +5,7 @@ import { Entrar } from "./telas/Entrar";
 import { Ativos } from "./telas/Ativos";
 import { Bipar } from "./telas/Bipar";
 import { Conferencia } from "./telas/Conferencia";
+import { Conta } from "./telas/Conta";
 
 function Painel() {
   const { usuario, sair } = useSessao();
@@ -17,6 +18,9 @@ function Painel() {
         <div className="espaco" />
         <Link className="botao discreto" to="/bipar">Bipar</Link>
         <Link className="botao discreto" to="/conferencia">Conferência</Link>
+        <Link className="botao discreto" to="/conta">
+          {usuario?.papel === "ADMIN" ? "Usuários" : "Minha conta"}
+        </Link>
         <div className="quem esconde-mobile">
           {usuario?.nome}
           <br />
@@ -45,6 +49,7 @@ export function App() {
       <Route path="/" element={<Painel />} />
       <Route path="/bipar" element={<Bipar />} />
       <Route path="/conferencia" element={<Conferencia />} />
+      <Route path="/conta" element={<Conta />} />
       <Route path="*" element={<Painel />} />
     </Routes>
   );
