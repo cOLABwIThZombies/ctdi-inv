@@ -5,7 +5,7 @@
   "scripts": {
     "build": "nest build",
     "start:dev": "nest start --watch",
-    "start": "node dist/main"
+    "start": "node dist/src/main"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
