@@ -4,11 +4,12 @@ import { AppController } from "./app.controller";
 import { AtivosModule } from "./ativos/ativos.module";
 import { AuthModule } from "./auth/auth.module";
 import { AuthGuard } from "./auth/auth.guard";
+import { ConferenciasModule } from "./conferencias/conferencias.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { SyncModule } from "./sync/sync.module";
 
 @Module({
-  imports: [PrismaModule, AuthModule, AtivosModule, SyncModule],
+  imports: [PrismaModule, AuthModule, AtivosModule, SyncModule, ConferenciasModule],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
 })

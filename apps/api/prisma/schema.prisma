@@ -105,6 +105,10 @@ model Conferencia {
   abertaEm  DateTime  @default(now())
   fechadaEm DateTime?
 
+  /// Quando preenchido, a conferência cobre só os ativos deste local.
+  /// Vazio significa inventário completo.
+  filtroLocal String?
+
   abertaPorId String
   abertaPor   Usuario @relation(fields: [abertaPorId], references: [id], onDelete: Restrict)
 

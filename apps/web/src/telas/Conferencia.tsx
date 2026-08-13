@@ -1,0 +1,306 @@
+import { useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { ROTULO_STATUS, type ResumoConferencia, type StatusAtivo } from "@ctdi/shared";
+import { baixarArquivo, requisicao } from "../api/cliente";
+import { useSessao } from "../auth/sessao";
+import { Leitor } from "../componentes/Leitor";
+import { retorno } from "../componentes/retorno";
+import "../bipar.css";
+import "../conferencia.css";
+
+type Ativo = {
+  codigo: string;
+  serial: string | null;
+  nome: string;
+  local: string | null;
+  status: StatusAtivo;
+};
+
+type RespostaBipada = {
+  ativo: Ativo;
+  repetido: boolean;
+  foraDoFiltro: boolean;
+  statusLegivel: string;
+};
+
+type Opcoes = { locais: string[]; categorias: string[] };
+
+export function Conferencia() {
+  const { token, usuario, sair } = useSessao();
+  const fila = useQueryClient();
+
+  const [camera, setCamera] = useState(false);
+  const [digitado, setDigitado] = useState("");
+  const [ultima, setUltima] = useState<RespostaBipada | null>(null);
+  const [falha, setFalha] = useState<string | null>(null);
+  const [local, setLocal] = useState("");
+  const [verFaltantes, setVerFaltantes] = useState(false);
+  const anterior = useRef<{ codigo: string; quando: number }>({ codigo: "", quando: 0 });
+
+  const sessao = useQuery({
+    queryKey: ["conferencia-aberta"],
+    queryFn: () => requisicao<ResumoConferencia | null>("/conferencias/aberta", { token }),
+    // Recarrega sozinho: outras pessoas estão bipando ao mesmo tempo e
+    // a lista precisa encolher na tela de todo mundo.
+    refetchInterval: 8000,
+  });
+
+  const opcoes = useQuery({
+    queryKey: ["opcoes"],
+    queryFn: () => requisicao<Opcoes>("/ativos/opcoes", { token }),
+  });
+
+  const conf = sessao.data ?? null;
+
+  const faltantes = useQuery({
+    queryKey: ["faltantes", conf?.id],
+    queryFn: () => requisicao<Ativo[]>("/conferencias/" + conf!.id + "/faltantes", { token }),
+    enabled: !!conf && verFaltantes,
+    refetchInterval: verFaltantes ? 8000 : false,
+  });
+
+  const abrir = useMutation({
+    mutationFn: () =>
+      requisicao("/conferencias", {
+        metodo: "POST",
+        token,
+        corpo: { filtroLocal: local || undefined },
+      }),
+    onSuccess: () => {
+      setFalha(null);
+      fila.invalidateQueries({ queryKey: ["conferencia-aberta"] });
+    },
+    onError: (e: any) => setFalha(e.message),
+  });
+
+  const fechar = useMutation({
+    mutationFn: () =>
+      requisicao("/conferencias/" + conf!.id + "/fechar", { metodo: "POST", token }),
+    onSuccess: () => {
+      setUltima(null);
+      setVerFaltantes(false);
+      setCamera(false);
+      fila.invalidateQueries({ queryKey: ["conferencia-aberta"] });
+    },
+    onError: (e: any) => setFalha(e.message),
+  });
+
+  const bipar = useMutation({
+    mutationFn: (codigo: string) =>
+      requisicao<RespostaBipada>("/conferencias/" + conf!.id + "/bipar", {
+        metodo: "POST",
+        token,
+        corpo: { codigo },
+      }),
+    onSuccess: (r) => {
+      setFalha(null);
+      setUltima(r);
+      retorno(!r.repetido);
+      fila.invalidateQueries({ queryKey: ["conferencia-aberta"] });
+      fila.invalidateQueries({ queryKey: ["faltantes"] });
+    },
+    onError: (e: any) => {
+      setUltima(null);
+      setFalha(e.message);
+      retorno(false);
+    },
+  });
+
+  function aoLer(bruto: string) {
+    const agora = Date.now();
+    if (bruto === anterior.current.codigo && agora - anterior.current.quando < 2500) return;
+    anterior.current = { codigo: bruto, quando: agora };
+    bipar.mutate(bruto);
+  }
+
+  function enviarDigitado() {
+    const v = digitado.trim();
+    if (!v) return;
+    setDigitado("");
+    anterior.current = { codigo: "", quando: 0 };
+    bipar.mutate(v);
+  }
+
+  const rodape = (
+    <div className="rodape-bipar">
+      <span style={{ fontSize: 13, color: "var(--fraco)" }}>{usuario?.nome}</span>
+      <span style={{ display: "flex", gap: 8 }}>
+        <Link className="botao discreto" to="/bipar">Bipar</Link>
+        <Link className="botao discreto" to="/">Painel</Link>
+        <button className="botao discreto" onClick={sair}>Sair</button>
+      </span>
+    </div>
+  );
+
+  if (sessao.isPending) {
+    return <div className="conferencia"><p className="aviso">Verificando…</p></div>;
+  }
+
+  // ---------- nenhuma sessão aberta ----------
+  if (!conf) {
+    return (
+      <div className="conferencia">
+        <h2 style={{ marginTop: 0 }}>Conferência de inventário</h2>
+        <p style={{ color: "var(--fraco)" }}>
+          Ao abrir, todo mundo da equipe passa a bipar na mesma sessão. A lista
+          de faltantes encolhe na tela de todos ao mesmo tempo.
+        </p>
+
+        <label className="rotulo">Conferir</label>
+        <select className="campo" value={local} onChange={(e) => setLocal(e.target.value)}>
+          <option value="">Inventário completo</option>
+          {(opcoes.data?.locais ?? []).map((l) => (
+            <option key={l} value={l}>Somente {l}</option>
+          ))}
+        </select>
+
+        {falha && <div className="recado falha" style={{ marginTop: 12 }}>{falha}</div>}
+
+        <button
+          className="botao principal"
+          style={{ width: "100%", marginTop: 16 }}
+          disabled={abrir.isPending}
+          onClick={() => abrir.mutate()}
+        >
+          {abrir.isPending ? "Abrindo…" : "Abrir conferência"}
+        </button>
+        {rodape}
+      </div>
+    );
+  }
+
+  // ---------- sessão em andamento ----------
+  const porcento = conf.esperados > 0 ? (conf.conferidos / conf.esperados) * 100 : 0;
+
+  return (
+    <div className="conferencia">
+      <div id="clarao" className="clarao" />
+
+      <h2 style={{ margin: "0 0 4px" }}>
+        {conf.filtroLocal ? "Conferindo " + conf.filtroLocal : "Inventário completo"}
+      </h2>
+      <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--fraco)" }}>
+        Aberta por {conf.abertaPor}
+      </p>
+
+      <div className="barra-progresso">
+        <i style={{ width: porcento + "%" }} />
+        <b>{conf.conferidos} de {conf.esperados}</b>
+      </div>
+
+      <div className="numeros">
+        <div className="numero">
+          <b>{conf.conferidos}</b>
+          <span>conferidos</span>
+        </div>
+        <div className="numero">
+          <b>{conf.faltantes}</b>
+          <span>faltam</span>
+        </div>
+        <div className="numero">
+          <b>{conf.forasteiros}</b>
+          <span>fora do setor</span>
+        </div>
+      </div>
+
+      <Leitor ligado={camera} aoLer={aoLer} aoFalhar={(m) => { setCamera(false); setFalha(m); }} />
+
+      <button
+        className={"botao " + (camera ? "discreto" : "principal")}
+        style={{ width: "100%", marginBottom: 12 }}
+        onClick={() => setCamera((c) => !c)}
+      >
+        {camera ? "Desligar câmera" : "Ligar câmera"}
+      </button>
+
+      <div className="entrada-manual">
+        <input
+          className="campo"
+          placeholder="Ou digite: 0001"
+          value={digitado}
+          onChange={(e) => setDigitado(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") enviarDigitado(); }}
+          aria-label="Digitar código"
+        />
+        <button className="botao" onClick={enviarDigitado}>OK</button>
+      </div>
+
+      {falha && <div className="recado falha">{falha}</div>}
+
+      {ultima && (
+        <div className="cartao ultima-leitura">
+          <span className="codigo">{ultima.ativo.codigo}</span>
+          <div className="destaque">{ultima.ativo.nome || "Sem nome"}</div>
+          <div style={{ fontSize: 14, color: "var(--fraco)" }}>
+            {ultima.ativo.local || "sem local"} · {ultima.statusLegivel}
+          </div>
+          {ultima.repetido && (
+            <div className="recado" style={{ marginTop: 10, marginBottom: 0 }}>
+              Este já tinha sido conferido nesta sessão.
+            </div>
+          )}
+          {ultima.foraDoFiltro && (
+            <div className="recado falha" style={{ marginTop: 10, marginBottom: 0 }}>
+              Registrado em {ultima.ativo.local || "outro local"} — está fora do
+              setor que está sendo conferido.
+            </div>
+          )}
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+        <button
+          className="botao discreto"
+          style={{ flex: 1 }}
+          onClick={() => setVerFaltantes((v) => !v)}
+        >
+          {verFaltantes ? "Ocultar faltantes" : "Ver o que falta"}
+        </button>
+        <button
+          className="botao discreto"
+          onClick={() =>
+            baixarArquivo(
+              "/conferencias/" + conf.id + "/exportar",
+              "faltantes-" + new Date().toISOString().slice(0, 10) + ".csv",
+              token
+            ).catch((e) => setFalha(e.message))
+          }
+        >
+          Exportar
+        </button>
+      </div>
+
+      {verFaltantes && (
+        <div className="cartao" style={{ marginTop: 12 }}>
+          {faltantes.isPending && <p className="aviso">Carregando…</p>}
+          {faltantes.data?.length === 0 && (
+            <p className="aviso">Nada faltando. Conferência completa.</p>
+          )}
+          {(faltantes.data ?? []).map((a) => (
+            <div className="faltante-linha" key={a.codigo}>
+              <span className="codigo">{a.codigo}</span>
+              <span className="nome">
+                {a.nome || <span className="vazio">sem nome</span>}
+              </span>
+              <span className={"selo " + a.status}>{ROTULO_STATUS[a.status]}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <button
+        className="botao"
+        style={{ width: "100%", marginTop: 16 }}
+        disabled={fechar.isPending}
+        onClick={() => {
+          if (confirm("Encerrar a conferência para toda a equipe?")) fechar.mutate();
+        }}
+      >
+        {fechar.isPending ? "Encerrando…" : "Encerrar conferência"}
+      </button>
+
+      {rodape}
+    </div>
+  );
+}
