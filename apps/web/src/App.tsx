@@ -1,10 +1,36 @@
+import { Link, Route, Routes } from "react-router-dom";
 import { ROTULO_PAPEL } from "@ctdi/shared";
 import { useSessao } from "./auth/sessao";
 import { Entrar } from "./telas/Entrar";
 import { Ativos } from "./telas/Ativos";
+import { Bipar } from "./telas/Bipar";
+
+function Painel() {
+  const { usuario, sair } = useSessao();
+  return (
+    <>
+      <header className="topo">
+        <div className="marca">
+          <span>CTDI</span>INV ATIVOS
+        </div>
+        <div className="espaco" />
+        <Link className="botao discreto" to="/bipar">Bipar</Link>
+        <div className="quem esconde-mobile">
+          {usuario?.nome}
+          <br />
+          {usuario ? ROTULO_PAPEL[usuario.papel] : ""}
+        </div>
+        <button className="botao discreto" onClick={sair}>Sair</button>
+      </header>
+      <main className="pagina">
+        <Ativos />
+      </main>
+    </>
+  );
+}
 
 export function App() {
-  const { usuario, carregando, sair } = useSessao();
+  const { usuario, carregando } = useSessao();
 
   if (carregando) {
     return <div className="aviso" style={{ paddingTop: 80 }}>Abrindo…</div>;
@@ -13,22 +39,10 @@ export function App() {
   if (!usuario) return <Entrar />;
 
   return (
-    <>
-      <header className="topo">
-        <div className="marca">
-          <span>CTDI</span>INV ATIVOS
-        </div>
-        <div className="espaco" />
-        <div className="quem">
-          {usuario.nome}
-          <br />
-          {ROTULO_PAPEL[usuario.papel]}
-        </div>
-        <button className="botao discreto" onClick={sair}>Sair</button>
-      </header>
-      <main className="pagina">
-        <Ativos />
-      </main>
-    </>
+    <Routes>
+      <Route path="/" element={<Painel />} />
+      <Route path="/bipar" element={<Bipar />} />
+      <Route path="*" element={<Painel />} />
+    </Routes>
   );
 }
