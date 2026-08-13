@@ -1,3 +1,10 @@
+/**
+ * Em desenvolvimento, "/api" é interceptado pelo Vite e repassado à API.
+ * Em produção, VITE_API_URL aponta para o endereço real da API — e é
+ * lido na hora do build, não em tempo de execução.
+ */
+const BASE = import.meta.env.VITE_API_URL ?? "/api";
+
 export class ErroApi extends Error {
   constructor(
     public status: number,
@@ -30,7 +37,7 @@ export async function requisicao<T>(
 
   let resposta: Response;
   try {
-    resposta = await fetch("/api" + caminho, {
+    resposta = await fetch(BASE + caminho, {
       method: opcoes.metodo ?? "GET",
       headers: cabecalhos,
       body: opcoes.corpo !== undefined ? JSON.stringify(opcoes.corpo) : undefined,
@@ -60,7 +67,7 @@ export async function baixarArquivo(
   nomeArquivo: string,
   token: string | null
 ): Promise<void> {
-  const resposta = await fetch("/api" + caminho, {
+  const resposta = await fetch(BASE + caminho, {
     headers: token ? { Authorization: "Bearer " + token } : {},
   });
 
