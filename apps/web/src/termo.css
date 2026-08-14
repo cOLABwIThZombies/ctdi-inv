@@ -1,0 +1,73 @@
+.folha {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px 18px 70px;
+  background: var(--papel);
+  min-height: 100vh;
+}
+
+.cabecalho-termo { border-bottom: 2px solid var(--tinta); padding-bottom: 14px; margin-bottom: 18px; }
+.cabecalho-termo h1 { font-size: 22px; margin: 12px 0 4px; }
+.sub-termo { color: var(--fraco); font-size: 14px; margin: 0; }
+
+.faixa-assinado {
+  background: var(--ceu);
+  border: 1px solid var(--tinta);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 18px;
+}
+
+.texto-termo { white-space: pre-line; line-height: 1.6; margin-bottom: 22px; }
+
+.titulo-lista { font-size: 15px; margin: 22px 0 10px; }
+
+.tabela-termo { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tabela-termo th {
+  text-align: left;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fraco);
+  border-bottom: 1px solid var(--borda);
+  padding: 8px 6px;
+}
+.tabela-termo td { padding: 8px 6px; border-bottom: 1px solid var(--borda); }
+.tabela-termo .mono { font-family: var(--mono); }
+
+.area-assinatura {
+  width: 100%;
+  height: 190px;
+  border: 1px dashed var(--tinta);
+  border-radius: 8px;
+  background: #fff;
+  touch-action: none;
+  display: block;
+  margin-top: 6px;
+}
+.linha-assinatura {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--fraco);
+  margin-top: 8px;
+}
+
+.bloco-assinado { margin-top: 30px; text-align: center; }
+.bloco-assinado img { max-width: 260px; max-height: 120px; }
+.bloco-assinado .risco {
+  border-top: 1px solid var(--tinta);
+  max-width: 300px;
+  margin: 0 auto 8px;
+}
+.bloco-assinado p { margin: 4px 0; }
+
+.bloco-assinar { margin-top: 30px; }
+
+@media print {
+  .bloco-assinar, .botao { display: none; }
+  .folha { padding: 0; }
+}

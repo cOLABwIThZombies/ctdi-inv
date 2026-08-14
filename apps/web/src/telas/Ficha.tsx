@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ROTULO_STATUS, type StatusAtivo } from "@ctdi/shared";
+import {
+  ROTULO_STATUS,
+  type ResponsavelResumo,
+  type StatusAtivo,
+} from "@ctdi/shared";
 import { requisicao } from "../api/cliente";
 import { useSessao } from "../auth/sessao";
 import "../ficha.css";
@@ -13,6 +17,7 @@ type Ativo = {
   local: string | null;
   status: StatusAtivo;
   responsavel: string | null;
+  responsavelId: string | null;
   obs: string | null;
   atualizadoEm: string;
 };
@@ -84,6 +89,24 @@ export function Ficha({ codigo, aoFechar }: { codigo: string; aoFechar: () => vo
   const ativo = useQuery({
     queryKey: ["ativo", codigo],
     queryFn: () => requisicao<Ativo>("/ativos/" + codigo, { token }),
+  });
+
+  const responsaveis = useQuery({
+    queryKey: ["responsaveis"],
+    queryFn: () => requisicao<ResponsavelResumo[]>("/responsaveis", { token }),
+  });
+
+  // Responsável muda por rota própria, porque mexe em dois lugares: o
+  // vínculo e o nome copiado no equipamento.
+  const atribuir = useMutation({
+    mutationFn: (responsavelId: string | null) =>
+      requisicao<Ativo>("/responsaveis/atribuir/" + codigo, {
+        metodo: "POST",
+        token,
+        corpo: { responsavelId },
+      }),
+    onSuccess: () => { setErro(null); atualizarTudo(); },
+    onError: (e: any) => setErro(e.message),
   });
 
   const historico = useQuery({
@@ -242,12 +265,21 @@ export function Ficha({ codigo, aoFechar }: { codigo: string; aoFechar: () => vo
                 </div>
                 <div>
                   <label className="rotulo" htmlFor="f-resp">Responsável</label>
-                  <input
+                  <select
                     id="f-resp"
                     className="campo"
-                    value={form.responsavel}
-                    onChange={(e) => setForm({ ...form, responsavel: e.target.value })}
-                  />
+                    value={ativo.data?.responsavelId ?? ""}
+                    onChange={(e) => atribuir.mutate(e.target.value || null)}
+                  >
+                    <option value="">Ninguém</option>
+                    {(responsaveis.data ?? [])
+                      .filter((r) => r.ativo)
+                      .map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.nome}{r.email ? "" : " (sem e-mail)"}
+                        </option>
+                      ))}
+                  </select>
                 </div>
               </div>
 

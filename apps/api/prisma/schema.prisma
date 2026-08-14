@@ -47,6 +47,7 @@ model Usuario {
   conferencias     Conferencia[]
   conferenciaItens ConferenciaItem[]
   credenciais      Credencial[]
+  termosEmitidos   Termo[]
   fechamentos      Conferencia[] @relation("fechadaPor")
 }
 
@@ -72,6 +73,62 @@ model Credencial {
   @@index([usuarioId])
 }
 
+/// Pessoa que responde por equipamentos. O e-mail é o que permite
+/// enviar a ela o termo com tudo que está sob sua responsabilidade.
+model Responsavel {
+  id       String   @id @default(uuid())
+  nome     String   @unique
+  email    String?  @unique
+  ativo    Boolean  @default(true)
+  criadoEm DateTime @default(now())
+
+  equipamentos Ativo[]
+  termos       Termo[]
+}
+
+enum StatusTermo {
+  PENDENTE
+  ASSINADO
+  CANCELADO
+}
+
+/// Termo de responsabilidade emitido para uma pessoa.
+///
+/// A lista de equipamentos fica CONGELADA aqui dentro no momento da
+/// emissão. Se o inventário mudar depois, o termo continua provando o
+/// que a pessoa assinou naquele dia — que é o motivo de ele existir.
+model Termo {
+  id String @id @default(uuid())
+
+  responsavelId String
+  responsavel   Responsavel @relation(fields: [responsavelId], references: [id], onDelete: Restrict)
+
+  /// Segredo do link de assinatura. Quem tem o link, assina.
+  token String @unique
+
+  /// Cópia dos equipamentos no momento da emissão.
+  itens Json
+
+  status StatusTermo @default(PENDENTE)
+
+  criadoEm    DateTime @default(now())
+  criadoPorId String
+  criadoPor   Usuario  @relation(fields: [criadoPorId], references: [id], onDelete: Restrict)
+
+  enviadoEm  DateTime?
+  abertoEm   DateTime?
+  assinadoEm DateTime?
+
+  /// Desenho da assinatura, em imagem.
+  assinatura    String?
+  assinanteNome String?
+  enderecoIp    String?
+  navegador     String?
+
+  @@index([responsavelId])
+  @@index([status])
+}
+
 model Ativo {
   /// Etiqueta CTDI, sempre 4 dígitos com zero à esquerda: "0001"
   codigo String @id
@@ -83,7 +140,14 @@ model Ativo {
   categoria   String?
   local       String?
   status      StatusAtivo @default(EM_ESTOQUE)
+  /// Nome guardado junto do ativo, para busca e planilha continuarem
+  /// simples. É cópia do nome do cadastro e o sistema mantém as duas
+  /// pontas iguais quando alguém é renomeado.
   responsavel String?
+
+  responsavelId  String?
+  responsavelRef Responsavel? @relation(fields: [responsavelId], references: [id], onDelete: SetNull)
+
   obs         String?
 
   criadoEm     DateTime @default(now())
