@@ -39,9 +39,37 @@ model Usuario {
   ativo     Boolean  @default(true)
   criadoEm  DateTime @default(now())
 
+  /// Desafio criptográfico em aberto, gerado antes de pedir a digital.
+  /// Existe para impedir que alguém reaproveite uma resposta antiga.
+  desafioAtual String?
+
   eventos          Evento[]
   conferencias     Conferencia[]
   conferenciaItens ConferenciaItem[]
+  credenciais      Credencial[]
+  fechamentos      Conferencia[] @relation("fechadaPor")
+}
+
+/// Uma por aparelho. A digital em si não fica aqui — nem no servidor.
+/// O que guardamos é a chave pública que o celular gerou.
+model Credencial {
+  id String @id @default(uuid())
+
+  usuarioId String
+  usuario   Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  /// Identificador da credencial, gerado pelo aparelho.
+  credencialId String @unique
+  chavePublica String
+  contador     Int    @default(0)
+  transportes  String?
+
+  /// Como o operador reconhece o aparelho na lista.
+  apelido   String?
+  criadoEm  DateTime  @default(now())
+  ultimoUso DateTime?
+
+  @@index([usuarioId])
 }
 
 model Ativo {
@@ -111,6 +139,11 @@ model Conferencia {
 
   abertaPorId String
   abertaPor   Usuario @relation(fields: [abertaPorId], references: [id], onDelete: Restrict)
+
+  /// Quem encerrou e de que forma confirmou a identidade.
+  fechadaPorId String?
+  fechadaPor   Usuario? @relation("fechadaPor", fields: [fechadaPorId], references: [id], onDelete: Restrict)
+  confirmacao  String?
 
   itens ConferenciaItem[]
 

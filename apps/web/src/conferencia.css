@@ -40,3 +40,18 @@
 
 .ultima-leitura { padding: 14px; margin-bottom: 12px; }
 .ultima-leitura .destaque { font-size: 18px; font-weight: 700; margin: 8px 0 2px; }
+
+.caixa-confirmacao {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: calc(100% - 32px);
+  max-width: 380px;
+  background: var(--papel);
+  border: 1px solid var(--tinta);
+  border-radius: 10px;
+  padding: 20px;
+  z-index: 30;
+  box-shadow: 0 12px 40px rgba(10, 42, 64, 0.25);
+}

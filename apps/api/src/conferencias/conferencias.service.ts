@@ -11,12 +11,19 @@ import {
   type AbrirConferencia,
   type StatusAtivo,
 } from "@ctdi/shared";
+import type { ConfirmacaoEncerramento } from "@ctdi/shared";
+import { AuthService } from "../auth/auth.service";
+import { BiometriaService } from "../biometria/biometria.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { montarCsv } from "../ativos/csv";
 
 @Injectable()
 export class ConferenciasService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auth: AuthService,
+    private readonly biometria: BiometriaService
+  ) {}
 
   /**
    * Só existe uma conferência aberta por vez, e isso é proposital:
@@ -185,14 +192,35 @@ export class ConferenciasService {
     };
   }
 
-  async fechar(id: string) {
+  /**
+   * Encerrar exige confirmação de identidade.
+   *
+   * O motivo é simples: encerrar congela o resultado da contagem para
+   * toda a equipe. Precisa ficar registrado quem tomou essa decisão, de
+   * um jeito que não seja só "estava logado no celular de alguém".
+   */
+  async fechar(
+    id: string,
+    usuarioId: string,
+    confirmacao: ConfirmacaoEncerramento
+  ) {
     const conf = await this.prisma.conferencia.findUnique({ where: { id } });
     if (!conf) throw new NotFoundException("Conferência não encontrada");
     if (conf.fechadaEm) return conf;
 
+    if (confirmacao.tipo === "BIOMETRIA") {
+      await this.biometria.confirmarAutenticacao(usuarioId, confirmacao.resposta);
+    } else {
+      await this.auth.conferirSenha(usuarioId, confirmacao.senha);
+    }
+
     return this.prisma.conferencia.update({
       where: { id },
-      data: { fechadaEm: new Date() },
+      data: {
+        fechadaEm: new Date(),
+        fechadaPorId: usuarioId,
+        confirmacao: confirmacao.tipo,
+      },
     });
   }
 

@@ -9,6 +9,8 @@ import {
 import {
   AbrirConferencia as EsquemaAbrir,
   BiparConferencia as EsquemaBipar,
+  ConfirmacaoEncerramento as EsquemaConfirmacao,
+  type ConfirmacaoEncerramento,
   type AbrirConferencia,
   type BiparConferencia,
   type ConteudoToken,
@@ -68,7 +70,11 @@ export class ConferenciasController {
   }
 
   @Post(":id/fechar")
-  fechar(@Param("id") id: string) {
-    return this.conferencias.fechar(id);
+  fechar(
+    @Param("id") id: string,
+    @UsuarioAtual() usuario: ConteudoToken,
+    @Body(new ZodPipe(EsquemaConfirmacao)) confirmacao: ConfirmacaoEncerramento
+  ) {
+    return this.conferencias.fechar(id, usuario.sub, confirmacao);
   }
 }

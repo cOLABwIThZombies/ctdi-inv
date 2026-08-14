@@ -112,6 +112,19 @@ export class AuthService {
     return this.semSenha(usuario);
   }
 
+  /**
+   * Confere a senha sem emitir token. Usada quando alguém confirma uma
+   * ação sensível pela senha, em vez da biometria.
+   */
+  async conferirSenha(usuarioId: string, senha: string) {
+    const usuario = await this.prisma.usuario.findUniqueOrThrow({
+      where: { id: usuarioId },
+    });
+    const confere = await compare(senha, usuario.senhaHash);
+    if (!confere) throw new UnauthorizedException("Senha incorreta");
+    return true;
+  }
+
   private semSenha(u: {
     id: string;
     nome: string;
