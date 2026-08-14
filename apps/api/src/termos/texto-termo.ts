@@ -21,6 +21,9 @@ export const TEXTO_TERMO = [
   "perda, furto, dano ou defeito, bem como a devolver os equipamentos quando",
   "solicitado ou ao término do vínculo.",
   "",
+  "Autorizo a empresa acima qualificada a descontar da minha remuneração o",
+  "valor equivalente, caso ocorra extravio ou comprovado mau uso.",
+  "",
   "Emitido em {DATA} para {NOME}.",
 ].join("\n");
 
