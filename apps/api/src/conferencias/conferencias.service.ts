@@ -140,6 +140,29 @@ export class ConferenciasService {
     });
   }
 
+  /**
+   * O que já foi conferido, do mais recente para o mais antigo.
+   * Traz quem bipou e quando: numa contagem em equipe, saber quem
+   * registrou o item é metade da conversa quando algo não bate.
+   */
+  async conferidos(id: string) {
+    const itens = await this.prisma.conferenciaItem.findMany({
+      where: { conferenciaId: id },
+      orderBy: { vistoEm: "desc" },
+      take: 500,
+      include: {
+        ativo: true,
+        usuario: { select: { nome: true } },
+      },
+    });
+
+    return itens.map((i) => ({
+      ...i.ativo,
+      vistoEm: i.vistoEm,
+      vistoPor: i.usuario.nome,
+    }));
+  }
+
   async bipar(id: string, bruto: string, usuarioId: string) {
     const conf = await this.prisma.conferencia.findUnique({ where: { id } });
     if (!conf) throw new NotFoundException("Conferência não encontrada");

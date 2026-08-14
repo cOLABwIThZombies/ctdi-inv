@@ -48,6 +48,11 @@ export class ConferenciasController {
     return this.conferencias.resumo(id);
   }
 
+  @Get(":id/conferidos")
+  conferidos(@Param("id") id: string) {
+    return this.conferencias.conferidos(id);
+  }
+
   @Get(":id/faltantes")
   faltantes(@Param("id") id: string) {
     return this.conferencias.faltantes(id);

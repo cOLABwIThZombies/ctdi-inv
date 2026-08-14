@@ -55,3 +55,42 @@
   z-index: 30;
   box-shadow: 0 12px 40px rgba(10, 42, 64, 0.25);
 }
+
+.abas-lista {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--tinta);
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 16px 0 12px;
+}
+.abas-lista button {
+  border: 0;
+  background: var(--papel);
+  padding: 10px 6px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.abas-lista button + button { border-left: 1px solid var(--tinta); }
+.abas-lista button.ativo { background: var(--tinta); color: var(--papel); }
+
+.linha-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--borda);
+  width: 100%;
+  background: transparent;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.linha-item:last-child { border-bottom: 0; }
+.linha-item:hover { background: var(--ceu-suave); }
+.linha-item .meio { flex: 1; min-width: 0; }
+.linha-item .meio b { display: block; font-weight: 600; font-size: 14px; }
+.linha-item .meio span { font-size: 12px; color: var(--fraco); }
+.linha-item .seta { color: var(--fraco); font-size: 18px; }

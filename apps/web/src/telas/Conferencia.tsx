@@ -6,6 +6,7 @@ import { baixarArquivo, requisicao } from "../api/cliente";
 import { useSessao } from "../auth/sessao";
 import { Leitor } from "../componentes/Leitor";
 import { retorno } from "../componentes/retorno";
+import { Ficha } from "./Ficha";
 import { ConfirmarEncerramento } from "../componentes/ConfirmarEncerramento";
 import "../bipar.css";
 import "../conferencia.css";
@@ -18,6 +19,8 @@ type Ativo = {
   status: StatusAtivo;
 };
 
+type Conferido = Ativo & { vistoEm: string; vistoPor: string };
+
 type RespostaBipada = {
   ativo: Ativo;
   repetido: boolean;
@@ -26,6 +29,14 @@ type RespostaBipada = {
 };
 
 type Opcoes = { locais: string[]; categorias: string[] };
+type Aba = "faltam" | "conferidos";
+
+function hora(iso: string) {
+  return new Date(iso).toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 export function Conferencia() {
   const { token, usuario, sair } = useSessao();
@@ -36,15 +47,14 @@ export function Conferencia() {
   const [ultima, setUltima] = useState<RespostaBipada | null>(null);
   const [falha, setFalha] = useState<string | null>(null);
   const [local, setLocal] = useState("");
-  const [verFaltantes, setVerFaltantes] = useState(false);
+  const [aba, setAba] = useState<Aba | null>(null);
+  const [aberto, setAberto] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState(false);
   const anterior = useRef<{ codigo: string; quando: number }>({ codigo: "", quando: 0 });
 
   const sessao = useQuery({
     queryKey: ["conferencia-aberta"],
     queryFn: () => requisicao<ResumoConferencia | null>("/conferencias/aberta", { token }),
-    // Recarrega sozinho: outras pessoas estão bipando ao mesmo tempo e
-    // a lista precisa encolher na tela de todo mundo.
     refetchInterval: 8000,
   });
 
@@ -58,8 +68,15 @@ export function Conferencia() {
   const faltantes = useQuery({
     queryKey: ["faltantes", conf?.id],
     queryFn: () => requisicao<Ativo[]>("/conferencias/" + conf!.id + "/faltantes", { token }),
-    enabled: !!conf && verFaltantes,
-    refetchInterval: verFaltantes ? 8000 : false,
+    enabled: !!conf && aba === "faltam",
+    refetchInterval: aba === "faltam" ? 8000 : false,
+  });
+
+  const conferidos = useQuery({
+    queryKey: ["conferidos", conf?.id],
+    queryFn: () => requisicao<Conferido[]>("/conferencias/" + conf!.id + "/conferidos", { token }),
+    enabled: !!conf && aba === "conferidos",
+    refetchInterval: aba === "conferidos" ? 8000 : false,
   });
 
   const abrir = useMutation({
@@ -85,7 +102,7 @@ export function Conferencia() {
       }),
     onSuccess: () => {
       setUltima(null);
-      setVerFaltantes(false);
+      setAba(null);
       setCamera(false);
       setConfirmando(false);
       fila.invalidateQueries({ queryKey: ["conferencia-aberta"] });
@@ -106,6 +123,7 @@ export function Conferencia() {
       retorno(!r.repetido);
       fila.invalidateQueries({ queryKey: ["conferencia-aberta"] });
       fila.invalidateQueries({ queryKey: ["faltantes"] });
+      fila.invalidateQueries({ queryKey: ["conferidos"] });
     },
     onError: (e: any) => {
       setUltima(null);
@@ -197,18 +215,9 @@ export function Conferencia() {
       </div>
 
       <div className="numeros">
-        <div className="numero">
-          <b>{conf.conferidos}</b>
-          <span>conferidos</span>
-        </div>
-        <div className="numero">
-          <b>{conf.faltantes}</b>
-          <span>faltam</span>
-        </div>
-        <div className="numero">
-          <b>{conf.forasteiros}</b>
-          <span>fora do setor</span>
-        </div>
+        <div className="numero"><b>{conf.conferidos}</b><span>conferidos</span></div>
+        <div className="numero"><b>{conf.faltantes}</b><span>faltam</span></div>
+        <div className="numero"><b>{conf.forasteiros}</b><span>fora do setor</span></div>
       </div>
 
       <Leitor ligado={camera} aoLer={aoLer} aoFalhar={(m) => { setCamera(false); setFalha(m); }} />
@@ -236,11 +245,15 @@ export function Conferencia() {
       {falha && <div className="recado falha">{falha}</div>}
 
       {ultima && (
-        <div className="cartao ultima-leitura">
+        <button
+          className="cartao ultima-leitura"
+          style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
+          onClick={() => setAberto(ultima.ativo.codigo)}
+        >
           <span className="codigo">{ultima.ativo.codigo}</span>
           <div className="destaque">{ultima.ativo.nome || "Sem nome"}</div>
           <div style={{ fontSize: 14, color: "var(--fraco)" }}>
-            {ultima.ativo.local || "sem local"} · {ultima.statusLegivel}
+            {ultima.ativo.local || "sem local"} · {ultima.statusLegivel} · toque para abrir
           </div>
           {ultima.repetido && (
             <div className="recado" style={{ marginTop: 10, marginBottom: 0 }}>
@@ -253,19 +266,67 @@ export function Conferencia() {
               setor que está sendo conferido.
             </div>
           )}
+        </button>
+      )}
+
+      <div className="abas-lista">
+        <button
+          className={aba === "faltam" ? "ativo" : ""}
+          onClick={() => setAba(aba === "faltam" ? null : "faltam")}
+        >
+          O que falta ({conf.faltantes})
+        </button>
+        <button
+          className={aba === "conferidos" ? "ativo" : ""}
+          onClick={() => setAba(aba === "conferidos" ? null : "conferidos")}
+        >
+          Já conferidos ({conf.conferidos})
+        </button>
+      </div>
+
+      {aba === "faltam" && (
+        <div className="cartao">
+          {faltantes.isPending && <p className="aviso">Carregando…</p>}
+          {faltantes.data?.length === 0 && (
+            <p className="aviso">Nada faltando. Conferência completa.</p>
+          )}
+          {(faltantes.data ?? []).map((a) => (
+            <button className="linha-item" key={a.codigo} onClick={() => setAberto(a.codigo)}>
+              <span className="codigo">{a.codigo}</span>
+              <span className="meio">
+                <b>{a.nome || "sem nome"}</b>
+                <span>{a.local || "sem local"}</span>
+              </span>
+              <span className={"selo " + a.status}>{ROTULO_STATUS[a.status]}</span>
+              <span className="seta">›</span>
+            </button>
+          ))}
         </div>
       )}
 
-      <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+      {aba === "conferidos" && (
+        <div className="cartao">
+          {conferidos.isPending && <p className="aviso">Carregando…</p>}
+          {conferidos.data?.length === 0 && (
+            <p className="aviso">Nenhum item conferido ainda.</p>
+          )}
+          {(conferidos.data ?? []).map((a) => (
+            <button className="linha-item" key={a.codigo} onClick={() => setAberto(a.codigo)}>
+              <span className="codigo">{a.codigo}</span>
+              <span className="meio">
+                <b>{a.nome || "sem nome"}</b>
+                <span>{hora(a.vistoEm)} · {a.vistoPor}</span>
+              </span>
+              <span className="seta">›</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
         <button
           className="botao discreto"
           style={{ flex: 1 }}
-          onClick={() => setVerFaltantes((v) => !v)}
-        >
-          {verFaltantes ? "Ocultar faltantes" : "Ver o que falta"}
-        </button>
-        <button
-          className="botao discreto"
           onClick={() =>
             baixarArquivo(
               "/conferencias/" + conf.id + "/exportar",
@@ -274,36 +335,16 @@ export function Conferencia() {
             ).catch((e) => setFalha(e.message))
           }
         >
-          Exportar
+          Exportar faltantes
+        </button>
+        <button
+          className="botao"
+          disabled={fechar.isPending}
+          onClick={() => { setFalha(null); setConfirmando(true); }}
+        >
+          {fechar.isPending ? "Encerrando…" : "Encerrar"}
         </button>
       </div>
-
-      {verFaltantes && (
-        <div className="cartao" style={{ marginTop: 12 }}>
-          {faltantes.isPending && <p className="aviso">Carregando…</p>}
-          {faltantes.data?.length === 0 && (
-            <p className="aviso">Nada faltando. Conferência completa.</p>
-          )}
-          {(faltantes.data ?? []).map((a) => (
-            <div className="faltante-linha" key={a.codigo}>
-              <span className="codigo">{a.codigo}</span>
-              <span className="nome">
-                {a.nome || <span className="vazio">sem nome</span>}
-              </span>
-              <span className={"selo " + a.status}>{ROTULO_STATUS[a.status]}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <button
-        className="botao"
-        style={{ width: "100%", marginTop: 16 }}
-        disabled={fechar.isPending}
-        onClick={() => { setFalha(null); setConfirmando(true); }}
-      >
-        {fechar.isPending ? "Encerrando…" : "Encerrar conferência"}
-      </button>
 
       {confirmando && (
         <ConfirmarEncerramento
@@ -313,6 +354,8 @@ export function Conferencia() {
           aoConfirmar={(c) => fechar.mutate(c)}
         />
       )}
+
+      {aberto && <Ficha codigo={aberto} aoFechar={() => setAberto(null)} />}
 
       {rodape}
     </div>
