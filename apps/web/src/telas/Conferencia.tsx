@@ -6,6 +6,7 @@ import { baixarArquivo, requisicao } from "../api/cliente";
 import { useSessao } from "../auth/sessao";
 import { Leitor } from "../componentes/Leitor";
 import { retorno } from "../componentes/retorno";
+import { ConfirmarEncerramento } from "../componentes/ConfirmarEncerramento";
 import "../bipar.css";
 import "../conferencia.css";
 
@@ -36,6 +37,7 @@ export function Conferencia() {
   const [falha, setFalha] = useState<string | null>(null);
   const [local, setLocal] = useState("");
   const [verFaltantes, setVerFaltantes] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
   const anterior = useRef<{ codigo: string; quando: number }>({ codigo: "", quando: 0 });
 
   const sessao = useQuery({
@@ -75,12 +77,17 @@ export function Conferencia() {
   });
 
   const fechar = useMutation({
-    mutationFn: () =>
-      requisicao("/conferencias/" + conf!.id + "/fechar", { metodo: "POST", token }),
+    mutationFn: (confirmacao: any) =>
+      requisicao("/conferencias/" + conf!.id + "/fechar", {
+        metodo: "POST",
+        token,
+        corpo: confirmacao,
+      }),
     onSuccess: () => {
       setUltima(null);
       setVerFaltantes(false);
       setCamera(false);
+      setConfirmando(false);
       fila.invalidateQueries({ queryKey: ["conferencia-aberta"] });
     },
     onError: (e: any) => setFalha(e.message),
@@ -293,12 +300,19 @@ export function Conferencia() {
         className="botao"
         style={{ width: "100%", marginTop: 16 }}
         disabled={fechar.isPending}
-        onClick={() => {
-          if (confirm("Encerrar a conferência para toda a equipe?")) fechar.mutate();
-        }}
+        onClick={() => { setFalha(null); setConfirmando(true); }}
       >
         {fechar.isPending ? "Encerrando…" : "Encerrar conferência"}
       </button>
+
+      {confirmando && (
+        <ConfirmarEncerramento
+          token={token}
+          enviando={fechar.isPending}
+          aoCancelar={() => setConfirmando(false)}
+          aoConfirmar={(c) => fechar.mutate(c)}
+        />
+      )}
 
       {rodape}
     </div>
