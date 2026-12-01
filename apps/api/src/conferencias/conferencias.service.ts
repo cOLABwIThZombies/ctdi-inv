@@ -17,6 +17,17 @@ import { BiometriaService } from "../biometria/biometria.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { montarCsv } from "../ativos/csv";
 
+const COM_QUEM_ABRIU = {
+  abertaPor: { select: { nome: true } },
+} satisfies Prisma.ConferenciaInclude;
+
+type ConferenciaComQuemAbriu = Prisma.ConferenciaGetPayload<{
+  include: typeof COM_QUEM_ABRIU;
+}>;
+
+/** Mesmo teto da exportação de ativos. */
+const LIMITE_EXPORTACAO = 10000;
+
 @Injectable()
 export class ConferenciasService {
   constructor(
@@ -54,10 +65,10 @@ export class ConferenciasService {
   async aberta() {
     const conf = await this.prisma.conferencia.findFirst({
       where: { fechadaEm: null },
-      include: { abertaPor: { select: { nome: true } } },
+      include: COM_QUEM_ABRIU,
     });
     if (!conf) return null;
-    return this.resumo(conf.id);
+    return this.montarResumo(conf);
   }
 
   async listar() {
@@ -84,28 +95,30 @@ export class ConferenciasService {
   async resumo(id: string) {
     const conf = await this.prisma.conferencia.findUnique({
       where: { id },
-      include: { abertaPor: { select: { nome: true } } },
+      include: COM_QUEM_ABRIU,
     });
     if (!conf) throw new NotFoundException("Conferência não encontrada");
+    return this.montarResumo(conf);
+  }
 
-    const [esperados, vistos] = await Promise.all([
-      this.prisma.ativo.findMany({
-        where: this.filtroEsperados(conf.filtroLocal),
-        select: { codigo: true },
-      }),
-      this.prisma.conferenciaItem.findMany({
-        where: { conferenciaId: id },
-        select: { ativoCodigo: true },
+  /**
+   * Os números da tela, contados no próprio banco.
+   *
+   * Esta rota é consultada a cada poucos segundos por todo aparelho da
+   * equipe. Trazer a lista inteira de códigos para contar em memória
+   * custava mais a cada item cadastrado; três COUNT resolvidos pelos
+   * índices custam o mesmo com 100 ou com 10 mil ativos.
+   */
+  private async montarResumo(conf: ConferenciaComQuemAbriu) {
+    const esperado = this.filtroEsperados(conf.filtroLocal);
+
+    const [esperados, vistos, conferidos] = await Promise.all([
+      this.prisma.ativo.count({ where: esperado }),
+      this.prisma.conferenciaItem.count({ where: { conferenciaId: conf.id } }),
+      this.prisma.conferenciaItem.count({
+        where: { conferenciaId: conf.id, ativo: esperado },
       }),
     ]);
-
-    const codigosVistos = new Set(vistos.map((v) => v.ativoCodigo));
-    const codigosEsperados = new Set(esperados.map((e) => e.codigo));
-
-    const faltantes = esperados.filter((e) => !codigosVistos.has(e.codigo));
-    // Bipado mas fora do escopo: em conferência de setor, é o item que
-    // estava no lugar errado. É informação, não erro.
-    const forasteiros = vistos.filter((v) => !codigosEsperados.has(v.ativoCodigo));
 
     return {
       id: conf.id,
@@ -114,29 +127,33 @@ export class ConferenciasService {
       abertaEm: conf.abertaEm,
       fechadaEm: conf.fechadaEm,
       abertaPor: conf.abertaPor.nome,
-      esperados: esperados.length,
-      conferidos: esperados.length - faltantes.length,
-      faltantes: faltantes.length,
-      forasteiros: forasteiros.length,
+      esperados,
+      conferidos,
+      // As contagens correm em paralelo: uma bipada que chegue entre
+      // elas não pode produzir número negativo na tela.
+      faltantes: Math.max(0, esperados - conferidos),
+      // Bipado mas fora do escopo: em conferência de setor, é o item que
+      // estava no lugar errado. É informação, não erro.
+      forasteiros: Math.max(0, vistos - conferidos),
     };
   }
 
-  async faltantes(id: string) {
-    const conf = await this.prisma.conferencia.findUnique({ where: { id } });
-    if (!conf) throw new NotFoundException("Conferência não encontrada");
-
-    const vistos = await this.prisma.conferenciaItem.findMany({
-      where: { conferenciaId: id },
-      select: { ativoCodigo: true },
+  async faltantes(id: string, limite = 500) {
+    const conf = await this.prisma.conferencia.findUnique({
+      where: { id },
+      select: { filtroLocal: true },
     });
+    if (!conf) throw new NotFoundException("Conferência não encontrada");
 
     return this.prisma.ativo.findMany({
       where: {
         ...this.filtroEsperados(conf.filtroLocal),
-        codigo: { notIn: vistos.map((v) => v.ativoCodigo) },
+        // Resolvido no banco, em vez de devolver a lista de códigos já
+        // vistos numa cláusula NOT IN que cresce a cada bipada.
+        conferenciaItens: { none: { conferenciaId: id } },
       },
       orderBy: { codigo: "asc" },
-      take: 500,
+      take: limite,
     });
   }
 
@@ -164,16 +181,21 @@ export class ConferenciasService {
   }
 
   async bipar(id: string, bruto: string, usuarioId: string) {
-    const conf = await this.prisma.conferencia.findUnique({ where: { id } });
+    const codigo = normalizarCodigo(bruto);
+
+    // As duas buscas não dependem uma da outra: em paralelo, a bipada
+    // responde numa ida ao banco a menos.
+    const [conf, ativo] = await Promise.all([
+      this.prisma.conferencia.findUnique({ where: { id } }),
+      this.prisma.ativo.findFirst({
+        where: { OR: [{ codigo }, { serial: codigo }] },
+      }),
+    ]);
+
     if (!conf) throw new NotFoundException("Conferência não encontrada");
     if (conf.fechadaEm) {
       throw new ConflictException("Esta conferência já foi encerrada");
     }
-
-    const codigo = normalizarCodigo(bruto);
-    const ativo = await this.prisma.ativo.findFirst({
-      where: { OR: [{ codigo }, { serial: codigo }] },
-    });
     if (!ativo) {
       throw new NotFoundException({
         mensagem: "Etiqueta não encontrada no inventário",
@@ -181,13 +203,12 @@ export class ConferenciasService {
       });
     }
 
-    const jaVisto = await this.prisma.conferenciaItem.findUnique({
-      where: {
-        conferenciaId_ativoCodigo: { conferenciaId: id, ativoCodigo: ativo.codigo },
-      },
-    });
-
-    if (!jaVisto) {
+    // Tenta gravar direto e deixa o índice único dizer se já foi visto.
+    // Além de poupar uma consulta, resolve a corrida de dois colegas
+    // bipando o mesmo item no mesmo segundo: o segundo recebe "repetido"
+    // em vez de um erro.
+    let repetido = false;
+    try {
       await this.prisma.$transaction([
         this.prisma.conferenciaItem.create({
           data: { conferenciaId: id, ativoCodigo: ativo.codigo, usuarioId },
@@ -203,13 +224,16 @@ export class ConferenciasService {
           },
         }),
       ]);
+    } catch (e: any) {
+      if (e?.code !== "P2002") throw e;
+      repetido = true;
     }
 
     return {
       ativo,
       // Bipar duas vezes o mesmo item não é erro: a pessoa perdeu a conta.
       // Mas ela precisa saber, senão fica procurando o que já contou.
-      repetido: !!jaVisto,
+      repetido,
       foraDoFiltro: !!conf.filtroLocal && ativo.local !== conf.filtroLocal,
       statusLegivel: ROTULO_STATUS[ativo.status as StatusAtivo],
     };
@@ -249,7 +273,8 @@ export class ConferenciasService {
 
   /** Planilha dos faltantes, que é o resultado que interessa no fim. */
   async exportarFaltantes(id: string) {
-    const lista = await this.faltantes(id);
+    // A tela mostra os 500 primeiros; a planilha leva todos.
+    const lista = await this.faltantes(id, LIMITE_EXPORTACAO);
     return montarCsv(
       [
         { chave: "codigo", titulo: "Etiqueta CTDI" },

@@ -26,6 +26,16 @@ export function Leitor({
   const callbackAtual = useRef(aoLer);
   callbackAtual.current = aoLer;
 
+  // A biblioteca de leitura é o maior arquivo do sistema. Ela já começa a
+  // descer quando a tela de bipar abre, para "Ligar câmera" responder
+  // na hora — e só aqui, para não pesar em quem nunca usa a câmera.
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      import("html5-qrcode").catch(() => {});
+    }, 300);
+    return () => window.clearTimeout(id);
+  }, []);
+
   useEffect(() => {
     let cancelado = false;
 
@@ -113,8 +123,8 @@ export function Leitor({
     <div className="camera" style={{ display: ligado ? "block" : "none" }}>
       <div id="leitor" />
       {iniciando && (
-        <p style={{ color: "var(--papel)", padding: 14, margin: 0 }}>
-          Abrindo a câmera…
+        <p className="abrindo">
+          <span className="girando" /> Abrindo a câmera…
         </p>
       )}
     </div>

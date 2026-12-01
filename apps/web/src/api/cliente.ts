@@ -5,6 +5,15 @@
  */
 const BASE = import.meta.env.VITE_API_URL ?? "/api";
 
+/**
+ * Disparado quando uma consulta volta 401: o token venceu ou foi
+ * recusado. A sessão escuta e manda para o login.
+ *
+ * Vale só para GET. Num POST, 401 pode ser "senha incorreta" ao
+ * confirmar uma ação, e isso não pode derrubar a sessão de ninguém.
+ */
+export const SESSAO_EXPIRADA = "ctdi:sessao-expirada";
+
 export class ErroApi extends Error {
   constructor(
     public status: number,
@@ -35,10 +44,12 @@ export async function requisicao<T>(
   if (opcoes.corpo !== undefined) cabecalhos["Content-Type"] = "application/json";
   if (opcoes.token) cabecalhos["Authorization"] = "Bearer " + opcoes.token;
 
+  const metodo = opcoes.metodo ?? "GET";
+
   let resposta: Response;
   try {
     resposta = await fetch(BASE + caminho, {
-      method: opcoes.metodo ?? "GET",
+      method: metodo,
       headers: cabecalhos,
       body: opcoes.corpo !== undefined ? JSON.stringify(opcoes.corpo) : undefined,
     });
@@ -47,9 +58,18 @@ export async function requisicao<T>(
   }
 
   const texto = await resposta.text();
-  const dados = texto ? JSON.parse(texto) : null;
+  let dados: any = null;
+  try {
+    dados = texto ? JSON.parse(texto) : null;
+  } catch {
+    // Resposta que não é JSON (página de erro de um proxy, por exemplo).
+    dados = null;
+  }
 
   if (!resposta.ok) {
+    if (resposta.status === 401 && opcoes.token && metodo === "GET") {
+      window.dispatchEvent(new Event(SESSAO_EXPIRADA));
+    }
     throw new ErroApi(resposta.status, dados, mensagemDe(dados, resposta.status));
   }
   return dados as T;

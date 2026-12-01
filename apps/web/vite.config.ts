@@ -17,4 +17,27 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    target: "es2020",
+    rollupOptions: {
+      output: {
+        /**
+         * Bibliotecas em arquivos próprios. Elas quase nunca mudam, então
+         * o navegador as guarda em cache e, a cada publicação nova, baixa
+         * só o código do sistema que de fato mudou.
+         *
+         * A leitura de código de barras e a biometria ficam fora daqui de
+         * propósito: são baixadas só por quem usa.
+         */
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/.test(id)) {
+            return "react";
+          }
+          if (id.includes("@tanstack")) return "consultas";
+          return undefined;
+        },
+      },
+    },
+  },
 });

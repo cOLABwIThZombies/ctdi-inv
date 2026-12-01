@@ -1,36 +1,34 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
-import { ROTULO_PAPEL, type Papel, type UsuarioPublico } from "@ctdi/shared";
+import { ROTULO_PAPEL, type Papel, type UsuarioPublico } from "@ctdi/shared/web";
 import { requisicao } from "../api/cliente";
 import { useSessao } from "../auth/sessao";
+import { Avatar } from "../componentes/Avatar";
 import "../conta.css";
 
 export function Conta() {
-  const { token, usuario, sair } = useSessao();
+  const { token, usuario } = useSessao();
   const ehAdmin = usuario?.papel === "ADMIN";
 
   return (
-    <>
-      <header className="topo">
-        <div className="marca">
-          <span>CTDI</span>INV ATIVOS
-        </div>
-        <div className="espaco" />
-        <Link className="botao discreto" to="/">Painel</Link>
-        <button className="botao discreto" onClick={sair}>Sair</button>
-      </header>
-
-      <main className="conta">
-        <MinhaSenha token={token} />
-        {ehAdmin && <Usuarios token={token} meuId={usuario?.id ?? ""} />}
-        {!ehAdmin && (
-          <p style={{ color: "var(--fraco)", fontSize: 14 }}>
-            Para criar ou desativar usuários, peça a um administrador.
+    <div className="pagina media conta">
+      <div className="cabecalho-pagina">
+        <div>
+          <h1>{ehAdmin ? "Usuários e conta" : "Minha conta"}</h1>
+          <p>
+            {ehAdmin
+              ? "Troque sua senha e gerencie quem tem acesso ao sistema."
+              : "Troque sua senha de acesso."}
           </p>
-        )}
-      </main>
-    </>
+        </div>
+      </div>
+
+      <MinhaSenha token={token} />
+      {ehAdmin && <Usuarios token={token} meuId={usuario?.id ?? ""} />}
+      {!ehAdmin && (
+        <p className="nota">Para criar ou desativar usuários, peça a um administrador.</p>
+      )}
+    </div>
   );
 }
 
@@ -71,8 +69,8 @@ function MinhaSenha({ token }: { token: string | null }) {
   const pode = atual !== "" && nova.length >= 8 && !divergem && !trocar.isPending;
 
   return (
-    <section className="secao-conta">
-      <h3>Minha senha</h3>
+    <section className="cartao secao-conta">
+      <span className="sobretitulo">Minha senha</span>
       <h2>Trocar senha</h2>
 
       <label className="rotulo" htmlFor="s-atual">Senha atual</label>
@@ -111,22 +109,17 @@ function MinhaSenha({ token }: { token: string | null }) {
       </div>
 
       {nova !== "" && nova.length < 8 && (
-        <p style={{ fontSize: 13, color: "var(--fraco)" }}>
-          Mínimo de 8 caracteres.
-        </p>
+        <p className="dica-campo">Mínimo de 8 caracteres.</p>
       )}
       {divergem && <div className="erro">As duas senhas não são iguais.</div>}
-      {erro && <div className="erro">{erro}</div>}
-      {pronto && <div className="aviso-bom">Senha alterada.</div>}
+      {erro && <div className="erro" role="alert">{erro}</div>}
+      {pronto && <div className="aviso-bom" role="status">Senha alterada.</div>}
 
-      <button
-        className="botao principal"
-        style={{ marginTop: 14 }}
-        disabled={!pode}
-        onClick={() => trocar.mutate()}
-      >
-        {trocar.isPending ? "Salvando…" : "Trocar senha"}
-      </button>
+      <div className="acoes-secao">
+        <button className="botao principal" disabled={!pode} onClick={() => trocar.mutate()}>
+          {trocar.isPending ? "Salvando…" : "Trocar senha"}
+        </button>
+      </div>
     </section>
   );
 }
@@ -208,10 +201,12 @@ function Usuarios({ token, meuId }: { token: string | null; meuId: string }) {
   const podeCriar =
     nome.trim().length >= 2 && email.includes("@") && senha.length >= 8 && !criar.isPending;
 
+  const ativos = (lista.data ?? []).filter((u) => u.ativo).length;
+
   return (
     <>
-      <section className="secao-conta">
-        <h3>Administração</h3>
+      <section className="cartao secao-conta">
+        <span className="sobretitulo">Administração</span>
         <h2>Novo usuário</h2>
 
         <div className="linha-campos">
@@ -247,6 +242,7 @@ function Usuarios({ token, meuId }: { token: string | null; meuId: string }) {
               value={senha}
               onChange={(e) => setSenha(e.target.value)}
               placeholder="mínimo 8 caracteres"
+              autoComplete="off"
             />
           </div>
           <div>
@@ -263,64 +259,77 @@ function Usuarios({ token, meuId }: { token: string | null; meuId: string }) {
           </div>
         </div>
 
-        {erro && <div className="erro">{erro}</div>}
-        {recado && <div className="aviso-bom">{recado}</div>}
+        {erro && <div className="erro" role="alert">{erro}</div>}
+        {recado && <div className="aviso-bom" role="status">{recado}</div>}
 
-        <button
-          className="botao principal"
-          style={{ marginTop: 14 }}
-          disabled={!podeCriar}
-          onClick={() => criar.mutate()}
-        >
-          {criar.isPending ? "Criando…" : "Criar usuário"}
-        </button>
+        <div className="acoes-secao">
+          <button className="botao principal" disabled={!podeCriar} onClick={() => criar.mutate()}>
+            {criar.isPending ? "Criando…" : "Criar usuário"}
+          </button>
+        </div>
       </section>
 
-      <section className="secao-conta">
-        <h3>Equipe</h3>
-        {lista.isPending && <p className="aviso">Carregando…</p>}
+      <section className="cartao secao-conta">
+        <span className="sobretitulo">Equipe</span>
+        <h2>
+          {lista.data
+            ? ativos + (ativos === 1 ? " usuário ativo" : " usuários ativos")
+            : "Usuários"}
+        </h2>
+
+        {lista.isPending && (
+          <div className="pilha" style={{ marginTop: 14 }}>
+            <span className="esqueleto" style={{ height: 40 }} />
+            <span className="esqueleto" style={{ height: 40 }} />
+          </div>
+        )}
         {lista.isError && <div className="erro">{(lista.error as Error).message}</div>}
 
-        {(lista.data ?? []).map((u) => (
-          <div className={"usuario-linha" + (u.ativo ? "" : " inativo")} key={u.id}>
-            <div className="dados">
-              <b>{u.nome}{u.id === meuId ? " (você)" : ""}</b>
-              <span>{u.email}{u.ativo ? "" : " · desativado"}</span>
+        <div className="lista-pessoas">
+          {(lista.data ?? []).map((u) => (
+            <div className={"usuario-linha" + (u.ativo ? "" : " inativo")} key={u.id}>
+              <Avatar nome={u.nome} claro={u.papel !== "ADMIN"} />
+              <div className="dados">
+                <b>{u.nome}{u.id === meuId ? " (você)" : ""}</b>
+                <span>{u.email}{u.ativo ? "" : " · desativado"}</span>
+              </div>
+
+              <span className={"selo " + u.papel}>{ROTULO_PAPEL[u.papel]}</span>
+
+              <div className="acoes-linha">
+                <button
+                  className="botao discreto sm"
+                  onClick={() => {
+                    const nova = prompt("Nova senha para " + u.nome + " (mínimo 8 caracteres):");
+                    if (nova && nova.length >= 8) redefinir.mutate({ id: u.id, nova });
+                    else if (nova) alert("Senha curta demais.");
+                  }}
+                >
+                  Redefinir senha
+                </button>
+
+                {u.ativo ? (
+                  <button
+                    className="botao perigo sm"
+                    disabled={u.id === meuId}
+                    title={u.id === meuId ? "Você não pode desativar a si mesmo" : ""}
+                    onClick={() => {
+                      if (confirm("Desativar " + u.nome + "? O histórico dela é preservado.")) {
+                        desativar.mutate(u.id);
+                      }
+                    }}
+                  >
+                    Desativar
+                  </button>
+                ) : (
+                  <button className="botao sm" onClick={() => reativar.mutate(u.id)}>
+                    Reativar
+                  </button>
+                )}
+              </div>
             </div>
-
-            <span className={"selo-papel " + u.papel}>{ROTULO_PAPEL[u.papel]}</span>
-
-            <button
-              className="botao discreto sm"
-              onClick={() => {
-                const nova = prompt("Nova senha para " + u.nome + " (mínimo 8 caracteres):");
-                if (nova && nova.length >= 8) redefinir.mutate({ id: u.id, nova });
-                else if (nova) alert("Senha curta demais.");
-              }}
-            >
-              Redefinir senha
-            </button>
-
-            {u.ativo ? (
-              <button
-                className="botao discreto sm"
-                disabled={u.id === meuId}
-                title={u.id === meuId ? "Você não pode desativar a si mesmo" : ""}
-                onClick={() => {
-                  if (confirm("Desativar " + u.nome + "? O histórico dela é preservado.")) {
-                    desativar.mutate(u.id);
-                  }
-                }}
-              >
-                Desativar
-              </button>
-            ) : (
-              <button className="botao sm" onClick={() => reativar.mutate(u.id)}>
-                Reativar
-              </button>
-            )}
-          </div>
-        ))}
+          ))}
+        </div>
       </section>
     </>
   );

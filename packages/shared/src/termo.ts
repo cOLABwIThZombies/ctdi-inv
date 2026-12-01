@@ -43,8 +43,4 @@ export type TermoResumo = {
   link: string;
 };
 
-export const ROTULO_STATUS_TERMO: Record<string, string> = {
-  PENDENTE: "Aguardando assinatura",
-  ASSINADO: "Assinado",
-  CANCELADO: "Cancelado",
-};
+export { ROTULO_STATUS_TERMO } from "./rotulos";

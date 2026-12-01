@@ -81,63 +81,64 @@ export function ConfirmarEncerramento({
   return (
     <>
       <div className="fundo-escuro" onClick={aoCancelar} />
-      <div className="caixa-confirmacao" role="dialog" aria-label="Confirmar encerramento">
-        <h3 style={{ margin: "0 0 6px" }}>Encerrar a conferência</h3>
-        <p style={{ margin: "0 0 16px", color: "var(--fraco)", fontSize: 14 }}>
+      <div
+        className="caixa-confirmacao"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="titulo-encerrar"
+      >
+        <h3 id="titulo-encerrar">Encerrar a conferência</h3>
+        <p className="explica">
           O resultado será congelado para toda a equipe. Confirme sua identidade.
         </p>
 
-        {erro && <div className="recado falha">{erro}</div>}
+        {erro && <div className="recado falha" role="alert">{erro}</div>}
 
         {modo === "escolha" && (
-          <>
+          <div className="pilha">
             <button
-              className="botao principal"
-              style={{ width: "100%", marginBottom: 10 }}
+              className="botao principal grande largo"
               disabled={ocupado || enviando}
               onClick={usarBiometria}
             >
-              {ocupado ? "Aguardando…" : "Confirmar com biometria"}
+              {ocupado ? <><span className="girando" /> Aguardando…</> : "Confirmar com biometria"}
             </button>
             <button
-              className="botao discreto"
-              style={{ width: "100%" }}
+              className="botao discreto grande largo"
               disabled={ocupado || enviando}
               onClick={() => { setModo("senha"); setErro(null); }}
             >
               Usar minha senha
             </button>
-          </>
+          </div>
         )}
 
         {modo === "cadastrando" && (
-          <>
-            <p style={{ fontSize: 14 }}>
+          <div className="pilha">
+            <p style={{ fontSize: 14, margin: "0 0 4px" }}>
               Este aparelho ainda não tem biometria cadastrada para você.
               O cadastro é feito uma vez por aparelho — a digital fica nele,
               não no sistema.
             </p>
             <button
-              className="botao principal"
-              style={{ width: "100%", marginBottom: 10 }}
+              className="botao principal grande largo"
               disabled={ocupado}
               onClick={cadastrarBiometria}
             >
-              {ocupado ? "Aguardando…" : "Cadastrar biometria agora"}
+              {ocupado ? <><span className="girando" /> Aguardando…</> : "Cadastrar biometria agora"}
             </button>
             <button
-              className="botao discreto"
-              style={{ width: "100%" }}
+              className="botao discreto grande largo"
               onClick={() => { setModo("senha"); setErro(null); }}
             >
               Usar minha senha em vez disso
             </button>
-          </>
+          </div>
         )}
 
         {modo === "senha" && (
           <>
-            <label className="rotulo" htmlFor="c-senha">Sua senha</label>
+            <label className="rotulo" htmlFor="c-senha" style={{ marginTop: 0 }}>Sua senha</label>
             <input
               id="c-senha"
               className="campo"
@@ -150,27 +151,27 @@ export function ConfirmarEncerramento({
               }}
               autoFocus
             />
-            <button
-              className="botao principal"
-              style={{ width: "100%", margin: "14px 0 10px" }}
-              disabled={!senha || enviando}
-              onClick={() => aoConfirmar({ tipo: "SENHA", senha })}
-            >
-              {enviando ? "Encerrando…" : "Confirmar e encerrar"}
-            </button>
-            <button
-              className="botao discreto"
-              style={{ width: "100%" }}
-              onClick={() => { setModo("escolha"); setErro(null); }}
-            >
-              Voltar
-            </button>
+            <div className="pilha" style={{ marginTop: 14 }}>
+              <button
+                className="botao principal grande largo"
+                disabled={!senha || enviando}
+                onClick={() => aoConfirmar({ tipo: "SENHA", senha })}
+              >
+                {enviando ? "Encerrando…" : "Confirmar e encerrar"}
+              </button>
+              <button
+                className="botao discreto grande largo"
+                onClick={() => { setModo("escolha"); setErro(null); }}
+              >
+                Voltar
+              </button>
+            </div>
           </>
         )}
 
         <button
-          className="botao discreto"
-          style={{ width: "100%", marginTop: 16 }}
+          className="botao discreto largo"
+          style={{ marginTop: 16, border: 0 }}
           onClick={aoCancelar}
         >
           Cancelar

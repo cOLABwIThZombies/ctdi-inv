@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
-import { ROTULO_STATUS, type ResumoConferencia, type StatusAtivo } from "@ctdi/shared";
+import { ROTULO_STATUS, type ResumoConferencia, type StatusAtivo } from "@ctdi/shared/web";
 import { baixarArquivo, requisicao } from "../api/cliente";
 import { useSessao } from "../auth/sessao";
+import { Icone } from "../componentes/Icone";
 import { Leitor } from "../componentes/Leitor";
 import { retorno } from "../componentes/retorno";
 import { Ficha } from "./Ficha";
@@ -39,7 +39,7 @@ function hora(iso: string) {
 }
 
 export function Conferencia() {
-  const { token, usuario, sair } = useSessao();
+  const { token, usuario } = useSessao();
   const fila = useQueryClient();
 
   const [camera, setCamera] = useState(false);
@@ -50,6 +50,7 @@ export function Conferencia() {
   const [aba, setAba] = useState<Aba | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState(false);
+  const [exportando, setExportando] = useState(false);
   const anterior = useRef<{ codigo: string; quando: number }>({ codigo: "", quando: 0 });
 
   const sessao = useQuery({
@@ -61,6 +62,7 @@ export function Conferencia() {
   const opcoes = useQuery({
     queryKey: ["opcoes"],
     queryFn: () => requisicao<Opcoes>("/ativos/opcoes", { token }),
+    staleTime: 5 * 60_000,
   });
 
   const conf = sessao.data ?? null;
@@ -121,6 +123,27 @@ export function Conferencia() {
       setFalha(null);
       setUltima(r);
       retorno(!r.repetido);
+
+      // A tela responde na hora com o que a bipada já disse; a consulta
+      // ao servidor logo em seguida traz o que os colegas biparam.
+      if (!r.repetido && conf) {
+        const conta = !r.foraDoFiltro && r.ativo.status !== "BAIXADO";
+        fila.setQueryData<ResumoConferencia | null>(["conferencia-aberta"], (atual) =>
+          !atual
+            ? atual
+            : conta
+              ? {
+                  ...atual,
+                  conferidos: atual.conferidos + 1,
+                  faltantes: Math.max(0, atual.faltantes - 1),
+                }
+              : { ...atual, forasteiros: atual.forasteiros + 1 }
+        );
+        fila.setQueryData<Ativo[]>(["faltantes", conf.id], (lista) =>
+          lista?.filter((a) => a.codigo !== r.ativo.codigo)
+        );
+      }
+
       fila.invalidateQueries({ queryKey: ["conferencia-aberta"] });
       fila.invalidateQueries({ queryKey: ["faltantes"] });
       fila.invalidateQueries({ queryKey: ["conferidos"] });
@@ -147,90 +170,146 @@ export function Conferencia() {
     bipar.mutate(v);
   }
 
-  const rodape = (
-    <div className="rodape-bipar">
-      <span style={{ fontSize: 13, color: "var(--fraco)" }}>{usuario?.nome}</span>
-      <span style={{ display: "flex", gap: 8 }}>
-        <Link className="botao discreto" to="/bipar">Bipar</Link>
-        <Link className="botao discreto" to="/">Painel</Link>
-        <button className="botao discreto" onClick={sair}>Sair</button>
-      </span>
-    </div>
-  );
+  async function exportar() {
+    if (!conf) return;
+    setExportando(true);
+    try {
+      await baixarArquivo(
+        "/conferencias/" + conf.id + "/exportar",
+        "faltantes-" + new Date().toISOString().slice(0, 10) + ".csv",
+        token
+      );
+    } catch (e: any) {
+      setFalha(e.message);
+    } finally {
+      setExportando(false);
+    }
+  }
 
   if (sessao.isPending) {
-    return <div className="conferencia"><p className="aviso">Verificando…</p></div>;
+    return (
+      <div className="pagina estreita">
+        <div className="pilha" aria-label="Verificando">
+          <span className="esqueleto" style={{ width: "55%", height: 26 }} />
+          <span className="esqueleto" style={{ width: "35%" }} />
+          <span className="esqueleto" style={{ height: 150, marginTop: 12, borderRadius: 14 }} />
+        </div>
+      </div>
+    );
+  }
+
+  if (sessao.isError && !conf) {
+    return (
+      <div className="pagina estreita">
+        <p className="erro">{(sessao.error as Error).message}</p>
+      </div>
+    );
   }
 
   // ---------- nenhuma sessão aberta ----------
   if (!conf) {
     return (
-      <div className="conferencia">
-        <h2 style={{ marginTop: 0 }}>Conferência de inventário</h2>
-        <p style={{ color: "var(--fraco)" }}>
-          Ao abrir, todo mundo da equipe passa a bipar na mesma sessão. A lista
-          de faltantes encolhe na tela de todos ao mesmo tempo.
-        </p>
+      <div className="pagina estreita">
+        <div className="cabecalho-pagina">
+          <div>
+            <h1>Conferência de inventário</h1>
+            <p>
+              Ao abrir, todo mundo da equipe passa a bipar na mesma sessão. A lista
+              de faltantes encolhe na tela de todos ao mesmo tempo.
+            </p>
+          </div>
+        </div>
 
-        <label className="rotulo">Conferir</label>
-        <select className="campo" value={local} onChange={(e) => setLocal(e.target.value)}>
-          <option value="">Inventário completo</option>
-          {(opcoes.data?.locais ?? []).map((l) => (
-            <option key={l} value={l}>Somente {l}</option>
-          ))}
-        </select>
+        <div className="cartao abrir-conferencia">
+          <label className="rotulo" htmlFor="c-local" style={{ marginTop: 0 }}>
+            O que conferir
+          </label>
+          <select
+            id="c-local"
+            className="campo"
+            value={local}
+            onChange={(e) => setLocal(e.target.value)}
+          >
+            <option value="">Inventário completo</option>
+            {(opcoes.data?.locais ?? []).map((l) => (
+              <option key={l} value={l}>Somente {l}</option>
+            ))}
+          </select>
 
-        {falha && <div className="recado falha" style={{ marginTop: 12 }}>{falha}</div>}
+          {falha && <div className="erro" role="alert">{falha}</div>}
 
-        <button
-          className="botao principal"
-          style={{ width: "100%", marginTop: 16 }}
-          disabled={abrir.isPending}
-          onClick={() => abrir.mutate()}
-        >
-          {abrir.isPending ? "Abrindo…" : "Abrir conferência"}
-        </button>
-        {rodape}
+          <button
+            className="botao principal grande largo"
+            style={{ marginTop: 16 }}
+            disabled={abrir.isPending}
+            onClick={() => abrir.mutate()}
+          >
+            {abrir.isPending ? "Abrindo…" : "Abrir conferência"}
+          </button>
+        </div>
       </div>
     );
   }
 
   // ---------- sessão em andamento ----------
   const porcento = conf.esperados > 0 ? (conf.conferidos / conf.esperados) * 100 : 0;
+  const situacaoUltima = ultima
+    ? ultima.foraDoFiltro ? "fora" : ultima.repetido ? "repetido" : "ok"
+    : "";
 
   return (
-    <div className="conferencia">
+    <div className="pagina estreita conferencia">
       <div id="clarao" className="clarao" />
 
-      <h2 style={{ margin: "0 0 4px" }}>
-        {conf.filtroLocal ? "Conferindo " + conf.filtroLocal : "Inventário completo"}
-      </h2>
-      <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--fraco)" }}>
-        Aberta por {conf.abertaPor}
-      </p>
-
-      <div className="barra-progresso">
-        <i style={{ width: porcento + "%" }} />
-        <b>{conf.conferidos} de {conf.esperados}</b>
+      <div className="cabecalho-pagina">
+        <div>
+          <span className="ao-vivo">Em andamento</span>
+          <h1>{conf.filtroLocal ? "Conferindo " + conf.filtroLocal : "Inventário completo"}</h1>
+          <p>
+            Aberta por {conf.abertaPor} às {hora(conf.abertaEm)}
+            {usuario ? " · bipando como " + usuario.nome.split(" ")[0] : ""}
+          </p>
+        </div>
       </div>
 
-      <div className="numeros">
-        <div className="numero"><b>{conf.conferidos}</b><span>conferidos</span></div>
-        <div className="numero"><b>{conf.faltantes}</b><span>faltam</span></div>
-        <div className="numero"><b>{conf.forasteiros}</b><span>fora do setor</span></div>
+      <div className="cartao painel-progresso">
+        <div className="progresso-topo">
+          <b className="porcento">{Math.floor(porcento)}%</b>
+          <span>
+            {conf.conferidos.toLocaleString("pt-BR")} de{" "}
+            {conf.esperados.toLocaleString("pt-BR")} conferidos
+          </span>
+        </div>
+        <div
+          className="barra-progresso"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={conf.esperados}
+          aria-valuenow={conf.conferidos}
+          aria-label="Progresso da conferência"
+        >
+          <i style={{ width: porcento + "%" }} />
+        </div>
+        <div className="numeros">
+          <div className="numero ok"><b>{conf.conferidos}</b><span>conferidos</span></div>
+          <div className="numero falta"><b>{conf.faltantes}</b><span>faltam</span></div>
+          <div className="numero"><b>{conf.forasteiros}</b><span>fora do setor</span></div>
+        </div>
       </div>
 
       <Leitor ligado={camera} aoLer={aoLer} aoFalhar={(m) => { setCamera(false); setFalha(m); }} />
 
-      <button
-        className={"botao " + (camera ? "discreto" : "principal")}
-        style={{ width: "100%", marginBottom: 12 }}
-        onClick={() => setCamera((c) => !c)}
-      >
-        {camera ? "Desligar câmera" : "Ligar câmera"}
-      </button>
+      <div className="linha-botoes">
+        <button
+          className={"botao grande largo " + (camera ? "discreto" : "principal")}
+          onClick={() => setCamera((c) => !c)}
+        >
+          <Icone nome={camera ? "fechar" : "camera"} />
+          {camera ? "Desligar câmera" : "Ligar câmera"}
+        </button>
+      </div>
 
-      <div className="entrada-manual">
+      <div className="grupo-campo entrada-manual">
         <input
           className="campo"
           placeholder="Ou digite: 0001"
@@ -238,57 +317,75 @@ export function Conferencia() {
           onChange={(e) => setDigitado(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") enviarDigitado(); }}
           aria-label="Digitar código"
+          autoCapitalize="characters"
+          autoComplete="off"
+          spellCheck={false}
         />
-        <button className="botao" onClick={enviarDigitado}>OK</button>
+        <button className="botao" onClick={enviarDigitado} disabled={bipar.isPending}>
+          {bipar.isPending ? <span className="girando" /> : "OK"}
+        </button>
       </div>
 
-      {falha && <div className="recado falha">{falha}</div>}
+      {falha && <div className="recado falha" role="alert">{falha}</div>}
 
       {ultima && (
         <button
-          className="cartao ultima-leitura"
-          style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
+          className={"cartao ultima-leitura " + situacaoUltima}
           onClick={() => setAberto(ultima.ativo.codigo)}
+          aria-live="polite"
         >
-          <span className="codigo">{ultima.ativo.codigo}</span>
-          <div className="destaque">{ultima.ativo.nome || "Sem nome"}</div>
-          <div style={{ fontSize: 14, color: "var(--fraco)" }}>
+          <span className="ultima-topo">
+            <span className="codigo">{ultima.ativo.codigo}</span>
+            <span className="selo-leitura">
+              {situacaoUltima === "ok" && <><Icone nome="certo" tamanho={14} /> Conferido</>}
+              {situacaoUltima === "repetido" && "Já conferido"}
+              {situacaoUltima === "fora" && "Fora do setor"}
+            </span>
+          </span>
+          <span className="destaque">{ultima.ativo.nome || "Sem nome"}</span>
+          <span className="detalhe">
             {ultima.ativo.local || "sem local"} · {ultima.statusLegivel} · toque para abrir
-          </div>
+          </span>
           {ultima.repetido && (
-            <div className="recado" style={{ marginTop: 10, marginBottom: 0 }}>
-              Este já tinha sido conferido nesta sessão.
-            </div>
+            <span className="recado alerta">Este já tinha sido conferido nesta sessão.</span>
           )}
           {ultima.foraDoFiltro && (
-            <div className="recado falha" style={{ marginTop: 10, marginBottom: 0 }}>
+            <span className="recado falha">
               Registrado em {ultima.ativo.local || "outro local"} — está fora do
               setor que está sendo conferido.
-            </div>
+            </span>
           )}
         </button>
       )}
 
-      <div className="abas-lista">
+      <div className="segmentos abas-lista" role="tablist" aria-label="Listas">
         <button
+          role="tab"
+          aria-selected={aba === "faltam"}
           className={aba === "faltam" ? "ativo" : ""}
           onClick={() => setAba(aba === "faltam" ? null : "faltam")}
         >
-          O que falta ({conf.faltantes})
+          O que falta <span className="conta-aba">{conf.faltantes}</span>
         </button>
         <button
+          role="tab"
+          aria-selected={aba === "conferidos"}
           className={aba === "conferidos" ? "ativo" : ""}
           onClick={() => setAba(aba === "conferidos" ? null : "conferidos")}
         >
-          Já conferidos ({conf.conferidos})
+          Já conferidos <span className="conta-aba">{conf.conferidos}</span>
         </button>
       </div>
 
       {aba === "faltam" && (
-        <div className="cartao">
-          {faltantes.isPending && <p className="aviso">Carregando…</p>}
+        <div className="cartao lista-conferencia">
+          {faltantes.isPending && <p className="aviso"><span className="girando" /></p>}
           {faltantes.data?.length === 0 && (
-            <p className="aviso">Nada faltando. Conferência completa.</p>
+            <div className="estado-vazio">
+              <Icone nome="certo" tamanho={30} />
+              <b>Nada faltando</b>
+              <p>Todos os itens esperados foram conferidos.</p>
+            </div>
           )}
           {(faltantes.data ?? []).map((a) => (
             <button className="linha-item" key={a.codigo} onClick={() => setAberto(a.codigo)}>
@@ -298,17 +395,21 @@ export function Conferencia() {
                 <span>{a.local || "sem local"}</span>
               </span>
               <span className={"selo " + a.status}>{ROTULO_STATUS[a.status]}</span>
-              <span className="seta">›</span>
+              <span className="seta"><Icone nome="direita" tamanho={16} /></span>
             </button>
           ))}
         </div>
       )}
 
       {aba === "conferidos" && (
-        <div className="cartao">
-          {conferidos.isPending && <p className="aviso">Carregando…</p>}
+        <div className="cartao lista-conferencia">
+          {conferidos.isPending && <p className="aviso"><span className="girando" /></p>}
           {conferidos.data?.length === 0 && (
-            <p className="aviso">Nenhum item conferido ainda.</p>
+            <div className="estado-vazio">
+              <Icone nome="bipar" tamanho={30} />
+              <b>Nenhum item conferido ainda</b>
+              <p>Ligue a câmera ou digite um código para começar.</p>
+            </div>
           )}
           {(conferidos.data ?? []).map((a) => (
             <button className="linha-item" key={a.codigo} onClick={() => setAberto(a.codigo)}>
@@ -317,28 +418,19 @@ export function Conferencia() {
                 <b>{a.nome || "sem nome"}</b>
                 <span>{hora(a.vistoEm)} · {a.vistoPor}</span>
               </span>
-              <span className="seta">›</span>
+              <span className="seta"><Icone nome="direita" tamanho={16} /></span>
             </button>
           ))}
         </div>
       )}
 
-      <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-        <button
-          className="botao discreto"
-          style={{ flex: 1 }}
-          onClick={() =>
-            baixarArquivo(
-              "/conferencias/" + conf.id + "/exportar",
-              "faltantes-" + new Date().toISOString().slice(0, 10) + ".csv",
-              token
-            ).catch((e) => setFalha(e.message))
-          }
-        >
+      <div className="linha-botoes rodape-conferencia">
+        <button className="botao discreto" style={{ flex: 1 }} onClick={exportar} disabled={exportando}>
+          {exportando ? <span className="girando" /> : <Icone nome="baixar" tamanho={16} />}
           Exportar faltantes
         </button>
         <button
-          className="botao"
+          className="botao perigo"
           disabled={fechar.isPending}
           onClick={() => { setFalha(null); setConfirmando(true); }}
         >
@@ -356,8 +448,6 @@ export function Conferencia() {
       )}
 
       {aberto && <Ficha codigo={aberto} aoFechar={() => setAberto(null)} />}
-
-      {rodape}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import compression from "compression";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
 
@@ -31,6 +32,13 @@ async function bootstrap() {
   conferirAmbiente();
 
   const app = await NestFactory.create(AppModule);
+
+  /**
+   * Gzip nas respostas. JSON de lista e planilha CSV encolhem de cinco a
+   * dez vezes, e quem mais sente é o celular no 4G do galpão, que puxa a
+   * lista de faltantes a cada poucos segundos durante a conferência.
+   */
+  app.use(compression());
 
   /**
    * Em desenvolvimento o navegador fala com o Vite, que repassa: não há

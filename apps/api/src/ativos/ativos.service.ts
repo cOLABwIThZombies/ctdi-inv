@@ -65,7 +65,9 @@ export class AtivosService {
   async listar(f: FiltroAtivos) {
     const where = this.montarFiltro(f);
 
-    const [itens, total] = await this.prisma.$transaction([
+    // Em paralelo, cada consulta na sua conexão. Dentro de uma transação
+    // elas rodariam uma depois da outra, e a página esperaria pelas duas.
+    const [itens, total] = await Promise.all([
       this.prisma.ativo.findMany({
         where,
         orderBy: { codigo: "asc" },

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { requisicao } from "../api/cliente";
 import { Assinatura } from "../componentes/Assinatura";
+import { Icone } from "../componentes/Icone";
 import "../termo.css";
 
 type Item = {
@@ -51,7 +52,11 @@ export function Assinar() {
   });
 
   if (termo.isPending) {
-    return <div className="folha"><p className="aviso">Carregando…</p></div>;
+    return (
+      <div className="folha">
+        <p className="aviso"><span className="girando" /> Carregando termo…</p>
+      </div>
+    );
   }
 
   if (termo.isError) {
@@ -82,17 +87,28 @@ export function Assinar() {
 
       {assinado && (
         <div className="faixa-assinado">
+          <Icone nome="certo" tamanho={16} />
           Assinado em {new Date(t.assinadoEm!).toLocaleString("pt-BR")}
           {t.assinanteNome ? " por " + t.assinanteNome : ""}
         </div>
       )}
 
-      <p className="texto-termo">{t.texto}</p>
+      {/*
+        O texto oficial vem quebrado em linhas curtas, do jeito que está
+        escrito no código. Na tela, só a linha em branco separa parágrafos;
+        o resto flui conforme a largura, sem frase cortada ao meio no celular.
+      */}
+      <div className="texto-termo">
+        {t.texto.split(/\n\s*\n/).map((paragrafo, i) => (
+          <p key={i}>{paragrafo.replace(/\s*\n\s*/g, " ")}</p>
+        ))}
+      </div>
 
       <h2 className="titulo-lista">
         Equipamentos ({t.itens.length})
       </h2>
 
+      <div className="tabela-rolagem">
       <table className="tabela-termo">
         <thead>
           <tr>
@@ -113,6 +129,7 @@ export function Assinar() {
           ))}
         </tbody>
       </table>
+      </div>
 
       {assinado ? (
         <div className="bloco-assinado">
@@ -123,6 +140,9 @@ export function Assinar() {
             Este termo já está assinado e guardado no sistema. Pode fechar
             esta página.
           </p>
+          <button className="botao discreto" style={{ marginTop: 14 }} onClick={() => window.print()}>
+            Imprimir ou salvar em PDF
+          </button>
         </div>
       ) : (
         <div className="bloco-assinar">
@@ -147,8 +167,8 @@ export function Assinar() {
           {erro && <div className="erro">{erro}</div>}
 
           <button
-            className="botao principal"
-            style={{ width: "100%", marginTop: 16 }}
+            className="botao principal grande largo"
+            style={{ marginTop: 18 }}
             disabled={nome.trim().length < 3 || !desenho || assinar.isPending}
             onClick={() => assinar.mutate()}
           >

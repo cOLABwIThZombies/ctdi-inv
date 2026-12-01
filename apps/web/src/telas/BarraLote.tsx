@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ROTULO_STATUS } from "@ctdi/shared";
+import { ROTULO_STATUS } from "@ctdi/shared/web";
 import { requisicao } from "../api/cliente";
 import { useSessao } from "../auth/sessao";
+import { Icone } from "../componentes/Icone";
 
 type Campo = "status" | "local" | "categoria" | "responsavel";
 
@@ -55,10 +56,11 @@ export function BarraLote({
   if (selecionados.length === 0) {
     if (!recado) return null;
     return (
-      <div className="barra-lote fechada">
+      <div className="barra-lote fechada" role="status">
+        <Icone nome="certo" tamanho={17} />
         <span>{recado}</span>
         <span className="espaco" />
-        <button className="botao discreto" onClick={() => setRecado(null)}>
+        <button className="botao discreto sm" onClick={() => setRecado(null)}>
           Fechar
         </button>
       </div>
@@ -68,7 +70,7 @@ export function BarraLote({
   const preenchido = campo === "status" ? valor !== "" : valor.trim() !== "";
 
   return (
-    <div className="barra-lote">
+    <div className="barra-lote" role="region" aria-label="Edição em lote">
       <strong>
         {selecionados.length}{" "}
         {selecionados.length === 1 ? "selecionado" : "selecionados"}

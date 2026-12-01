@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
 import {
   ROTULO_STATUS,
   ehEtiquetaCtdi,
@@ -8,9 +7,10 @@ import {
   normalizarCodigo,
   type LeituraProduto,
   type StatusAtivo,
-} from "@ctdi/shared";
+} from "@ctdi/shared/web";
 import { requisicao } from "../api/cliente";
 import { useSessao } from "../auth/sessao";
+import { Icone } from "../componentes/Icone";
 import { Leitor } from "../componentes/Leitor";
 import { retorno } from "../componentes/retorno";
 import "../bipar.css";
@@ -26,7 +26,7 @@ type Ativo = {
 type Modo = "consulta" | "vinculo";
 
 export function Bipar() {
-  const { token, usuario, sair } = useSessao();
+  const { token } = useSessao();
   const fila = useQueryClient();
 
   const [modo, setModo] = useState<Modo>("consulta");
@@ -151,17 +151,32 @@ export function Bipar() {
   const emVinculo = modo === "vinculo";
 
   return (
-    <div className="bipar">
+    <div className="pagina estreita bipar">
       <div id="clarao" className="clarao" />
 
-      <div className="modos">
+      <div className="cabecalho-pagina">
+        <div>
+          <h1>Bipar</h1>
+          <p>
+            {emVinculo
+              ? "Leia a etiqueta CTDI e depois o número de série do fabricante."
+              : "Leia qualquer etiqueta para ver e atualizar o equipamento."}
+          </p>
+        </div>
+      </div>
+
+      <div className="segmentos modos" role="tablist" aria-label="Modo">
         <button
+          role="tab"
+          aria-selected={modo === "consulta"}
           className={modo === "consulta" ? "ativo" : ""}
           onClick={() => { setModo("consulta"); limparPar(); setFalha(null); }}
         >
           Consultar
         </button>
         <button
+          role="tab"
+          aria-selected={emVinculo}
           className={emVinculo ? "ativo" : ""}
           onClick={() => { setModo("vinculo"); setAtivo(null); setFalha(null); }}
         >
@@ -172,13 +187,23 @@ export function Bipar() {
       {emVinculo && (
         <>
           <div className="par-vinculo">
-            <div className={"encaixe" + (interno ? " pronto" : "")}>
-              <b>1 · Etiqueta CTDI</b>
-              <span>{interno || "aguardando"}</span>
+            <div className={"encaixe" + (interno ? " pronto" : " atual")}>
+              <b>
+                <span className="passo">
+                  {interno ? <Icone nome="certo" tamanho={12} /> : "1"}
+                </span>
+                Etiqueta CTDI
+              </b>
+              <span className="valor-encaixe">{interno || "aguardando"}</span>
             </div>
-            <div className={"encaixe" + (candidato ? " pronto" : "")}>
-              <b>2 · Número de série</b>
-              <span>{candidato?.valor || "aguardando"}</span>
+            <div className={"encaixe" + (candidato ? " pronto" : interno ? " atual" : "")}>
+              <b>
+                <span className="passo">
+                  {candidato ? <Icone nome="certo" tamanho={12} /> : "2"}
+                </span>
+                Número de série
+              </b>
+              <span className="valor-encaixe">{candidato?.valor || "aguardando"}</span>
             </div>
           </div>
           {interno && !candidato && (
@@ -197,20 +222,21 @@ export function Bipar() {
         aoFalhar={(m) => { setCamera(false); setFalha(m); }}
       />
 
-      <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+      <div className="linha-botoes">
         <button
-          className={"botao " + (camera ? "discreto" : "principal")}
+          className={"botao grande " + (camera ? "discreto" : "principal")}
           style={{ flex: 1 }}
           onClick={() => setCamera((c) => !c)}
         >
+          <Icone nome={camera ? "fechar" : "camera"} />
           {camera ? "Desligar câmera" : "Ligar câmera"}
         </button>
         {emVinculo && (interno || candidato) && (
-          <button className="botao discreto" onClick={limparPar}>Recomeçar</button>
+          <button className="botao grande discreto" onClick={limparPar}>Recomeçar</button>
         )}
       </div>
 
-      <div className="entrada-manual">
+      <div className="grupo-campo entrada-manual">
         <input
           className="campo"
           placeholder={emVinculo && interno ? "Ou digite o serial" : "Ou digite: 0001"}
@@ -218,42 +244,45 @@ export function Bipar() {
           onChange={(e) => setDigitado(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") enviarDigitado(); }}
           aria-label="Digitar código"
+          autoCapitalize="characters"
+          autoComplete="off"
+          spellCheck={false}
         />
         <button className="botao" onClick={enviarDigitado}>OK</button>
       </div>
 
-      {formato && (
-        <p style={{ fontSize: 12, color: "var(--fraco)", margin: "0 0 12px" }}>
-          Última leitura em {formato}
-        </p>
-      )}
+      {formato && <p className="formato-lido">Última leitura em {formato}</p>}
 
-      {falha && <div className="recado falha">{falha}</div>}
-      {recado && !falha && <div className="recado">{recado}</div>}
+      {falha && <div className="recado falha" role="alert">{falha}</div>}
+      {recado && !falha && <div className="recado" role="status">{recado}</div>}
 
       {/* Confirmação do serial: o passo que impede vincular o código errado */}
       {emVinculo && candidato && (
         <div className="cartao confirmar">
-          <b>Vincular este número de série?</b>
+          <span className="sobretitulo">Vincular este número de série?</span>
           <div className="serial-lido">{candidato.valor}</div>
           <div className="cru">lido: {candidato.bruto}</div>
           {candidato.reconhecido && (
             <div className="reconhecido">
-              Formato reconhecido: {candidato.reconhecido}
+              <Icone nome="certo" tamanho={13} /> Formato reconhecido: {candidato.reconhecido}
             </div>
           )}
-          {candidato.aviso && <div className="recado falha">{candidato.aviso}</div>}
+          {candidato.aviso && (
+            <div className="recado alerta" style={{ marginTop: 12, marginBottom: 0 }}>
+              {candidato.aviso}
+            </div>
+          )}
 
-          <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+          <div className="linha-botoes" style={{ marginTop: 14, marginBottom: 0 }}>
             <button
-              className="botao principal"
+              className="botao principal grande"
               style={{ flex: 1 }}
               disabled={vincular.isPending || !interno}
               onClick={() => vincular.mutate({ codigo: interno, serial: candidato.valor })}
             >
               {vincular.isPending ? "Gravando…" : "Confirmar"}
             </button>
-            <button className="botao discreto" onClick={() => setCandidato(null)}>
+            <button className="botao discreto grande" onClick={() => setCandidato(null)}>
               Ler outro
             </button>
           </div>
@@ -276,17 +305,29 @@ export function Bipar() {
         </div>
       )}
 
-      {buscar.isPending && <p className="aviso">Consultando…</p>}
+      {buscar.isPending && (
+        <div className="cartao cartao-leitura" aria-label="Consultando">
+          <div className="pilha">
+            <span className="esqueleto" style={{ width: 90, height: 30 }} />
+            <span className="esqueleto" style={{ width: "60%", height: 18 }} />
+            <span className="esqueleto" style={{ width: "40%" }} />
+          </div>
+        </div>
+      )}
 
-      {ativo && modo === "consulta" && (
+      {ativo && modo === "consulta" && !buscar.isPending && (
         <div className="cartao cartao-leitura">
-          <span className="codigo grande">{ativo.codigo}</span>
+          <div className="leitura-topo">
+            <span className="codigo grande">{ativo.codigo}</span>
+            <span className={"selo " + ativo.status}>{ROTULO_STATUS[ativo.status]}</span>
+          </div>
           <div className="nome">{ativo.nome || "Sem nome"}</div>
           <div className="detalhe">
             {ativo.local || "sem local"}
             {ativo.serial ? " · " + ativo.serial : " · sem etiqueta de produto"}
           </div>
 
+          <span className="sobretitulo" style={{ marginTop: 18 }}>Mudar status</span>
           <div className="acoes-rapidas">
             {Object.entries(ROTULO_STATUS).map(([valor, rotulo]) => (
               <button
@@ -300,29 +341,23 @@ export function Bipar() {
             ))}
           </div>
 
-          <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-            <input
-              className="campo"
-              placeholder="Mudar local"
-              defaultValue={ativo.local ?? ""}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  mudarCampo.mutate({ local: (e.target as HTMLInputElement).value });
-                }
-              }}
-              aria-label="Novo local"
-            />
-          </div>
+          <label className="sobretitulo" htmlFor="b-local" style={{ marginTop: 18 }}>
+            Mudar local
+          </label>
+          <input
+            id="b-local"
+            key={ativo.codigo + "|" + (ativo.local ?? "")}
+            className="campo"
+            placeholder="Digite o novo local e tecle Enter"
+            defaultValue={ativo.local ?? ""}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                mudarCampo.mutate({ local: (e.target as HTMLInputElement).value });
+              }
+            }}
+          />
         </div>
       )}
-
-      <div className="rodape-bipar">
-        <span style={{ fontSize: 13, color: "var(--fraco)" }}>{usuario?.nome}</span>
-        <span style={{ display: "flex", gap: 8 }}>
-          <Link className="botao discreto" to="/">Painel</Link>
-          <button className="botao discreto" onClick={sair}>Sair</button>
-        </span>
-      </div>
     </div>
   );
 }

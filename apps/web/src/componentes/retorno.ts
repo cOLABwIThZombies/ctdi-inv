@@ -31,7 +31,7 @@ export function retorno(sucesso: boolean) {
 
   const clarao = document.getElementById("clarao");
   if (clarao) {
-    clarao.style.background = sucesso ? "var(--ceu)" : "var(--tinta)";
+    clarao.style.background = sucesso ? "var(--ceu)" : "var(--perigo)";
     clarao.classList.remove("acende");
     void clarao.offsetWidth;
     clarao.classList.add("acende");

@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import {
   ROTULO_STATUS,
   type ResponsavelResumo,
   type StatusAtivo,
-} from "@ctdi/shared";
+} from "@ctdi/shared/web";
 import { requisicao } from "../api/cliente";
 import { useSessao } from "../auth/sessao";
+import { Icone } from "../componentes/Icone";
 import "../ficha.css";
 
 type Ativo = {
@@ -52,6 +59,36 @@ const ROTULO_CAMPO: Record<string, string> = {
   serial: "Etiqueta do produto",
 };
 
+/** Mesma chave e mesma busca em quem abre a ficha e em quem a antecipa. */
+export function consultaAtivo(codigo: string, token: string | null) {
+  return queryOptions({
+    queryKey: ["ativo", codigo],
+    queryFn: () => requisicao<Ativo>("/ativos/" + codigo, { token }),
+  });
+}
+
+export function consultaHistorico(codigo: string, token: string | null) {
+  return queryOptions({
+    queryKey: ["historico", codigo],
+    queryFn: () => requisicao<Evento[]>("/ativos/" + codigo + "/historico", { token }),
+  });
+}
+
+/**
+ * A linha clicada já veio completa na lista. Usá-la enquanto a ficha é
+ * buscada faz a gaveta abrir preenchida, sem tela de "carregando".
+ */
+function procurarNasListas(fila: QueryClient, codigo: string): Ativo | undefined {
+  for (const raiz of ["ativos", "faltantes", "conferidos"]) {
+    for (const [, dados] of fila.getQueriesData<unknown>({ queryKey: [raiz] })) {
+      const lista: any[] | undefined = Array.isArray(dados) ? dados : (dados as any)?.itens;
+      const achado = lista?.find((a) => a?.codigo === codigo);
+      if (achado && "atualizadoEm" in achado) return achado as Ativo;
+    }
+  }
+  return undefined;
+}
+
 function formatarData(iso: string) {
   return new Date(iso).toLocaleString("pt-BR", {
     day: "2-digit",
@@ -80,21 +117,69 @@ type Formulario = {
 export function Ficha({ codigo, aoFechar }: { codigo: string; aoFechar: () => void }) {
   const { token } = useSessao();
   const fila = useQueryClient();
-  const primeiroCampo = useRef<HTMLInputElement>(null);
+  const caixa = useRef<HTMLElement>(null);
+  const fechar = useRef(aoFechar);
+  fechar.current = aoFechar;
+  const formDe = useRef<string | null>(null);
 
   const [form, setForm] = useState<Formulario | null>(null);
   const [serialNovo, setSerialNovo] = useState("");
   const [erro, setErro] = useState<string | null>(null);
 
   const ativo = useQuery({
-    queryKey: ["ativo", codigo],
-    queryFn: () => requisicao<Ativo>("/ativos/" + codigo, { token }),
+    ...consultaAtivo(codigo, token),
+    placeholderData: () => procurarNasListas(fila, codigo),
   });
+
+  const historico = useQuery(consultaHistorico(codigo, token));
 
   const responsaveis = useQuery({
     queryKey: ["responsaveis"],
     queryFn: () => requisicao<ResponsavelResumo[]>("/responsaveis", { token }),
+    staleTime: 5 * 60_000,
   });
+
+  // O formulário é refeito só quando chega uma versão nova do ativo, e
+  // não a cada busca: assim a confirmação do servidor não apaga o que a
+  // pessoa começou a digitar.
+  useEffect(() => {
+    const d = ativo.data;
+    if (!d) return;
+    const versao = d.codigo + "|" + d.atualizadoEm;
+    if (formDe.current === versao) return;
+    formDe.current = versao;
+    setForm({
+      nome: d.nome ?? "",
+      categoria: d.categoria ?? "",
+      local: d.local ?? "",
+      status: d.status,
+      responsavel: d.responsavel ?? "",
+      obs: d.obs ?? "",
+    });
+  }, [ativo.data]);
+
+  // Uma vez por abertura. Depender de aoFechar refazia isto a cada
+  // atualização da tela de trás (a conferência atualiza a cada 8 s) e
+  // roubava o foco de quem estava digitando.
+  useEffect(() => {
+    const antes = document.activeElement as HTMLElement | null;
+    caixa.current?.focus();
+    function aoTeclar(e: KeyboardEvent) {
+      if (e.key === "Escape") fechar.current();
+    }
+    window.addEventListener("keydown", aoTeclar);
+    return () => {
+      window.removeEventListener("keydown", aoTeclar);
+      antes?.focus?.();
+    };
+  }, []);
+
+  function atualizarTudo() {
+    fila.invalidateQueries({ queryKey: ["ativo", codigo] });
+    fila.invalidateQueries({ queryKey: ["historico", codigo] });
+    fila.invalidateQueries({ queryKey: ["ativos"] });
+    fila.invalidateQueries({ queryKey: ["opcoes"] });
+  }
 
   // Responsável muda por rota própria, porque mexe em dois lugares: o
   // vínculo e o nome copiado no equipamento.
@@ -108,39 +193,6 @@ export function Ficha({ codigo, aoFechar }: { codigo: string; aoFechar: () => vo
     onSuccess: () => { setErro(null); atualizarTudo(); },
     onError: (e: any) => setErro(e.message),
   });
-
-  const historico = useQuery({
-    queryKey: ["historico", codigo],
-    queryFn: () => requisicao<Evento[]>("/ativos/" + codigo + "/historico", { token }),
-  });
-
-  useEffect(() => {
-    if (!ativo.data) return;
-    setForm({
-      nome: ativo.data.nome ?? "",
-      categoria: ativo.data.categoria ?? "",
-      local: ativo.data.local ?? "",
-      status: ativo.data.status,
-      responsavel: ativo.data.responsavel ?? "",
-      obs: ativo.data.obs ?? "",
-    });
-  }, [ativo.data]);
-
-  useEffect(() => {
-    function aoTeclar(e: KeyboardEvent) {
-      if (e.key === "Escape") aoFechar();
-    }
-    window.addEventListener("keydown", aoTeclar);
-    primeiroCampo.current?.focus();
-    return () => window.removeEventListener("keydown", aoTeclar);
-  }, [aoFechar]);
-
-  function atualizarTudo() {
-    fila.invalidateQueries({ queryKey: ["ativo", codigo] });
-    fila.invalidateQueries({ queryKey: ["historico", codigo] });
-    fila.invalidateQueries({ queryKey: ["ativos"] });
-    fila.invalidateQueries({ queryKey: ["opcoes"] });
-  }
 
   const salvar = useMutation({
     mutationFn: (dados: Formulario) =>
@@ -197,187 +249,223 @@ export function Ficha({ codigo, aoFechar }: { codigo: string; aoFechar: () => vo
   return (
     <>
       <div className="fundo-escuro" onClick={aoFechar} />
-      <aside className="gaveta" role="dialog" aria-label={"Ativo " + codigo}>
+      <aside
+        ref={caixa}
+        className="gaveta"
+        role="dialog"
+        aria-modal="true"
+        aria-label={"Ativo " + codigo}
+        tabIndex={-1}
+      >
         <div className="gaveta-topo">
           <div>
+            <span className="sobretitulo">Ficha do ativo</span>
             <span className="codigo grande">{codigo}</span>
             {dados && (
-              <div style={{ marginTop: 10 }}>
+              <div className="gaveta-selos">
                 <span className={"selo " + dados.status}>{ROTULO_STATUS[dados.status]}</span>
+                {dados.local && <span className="selo sem-ponto">{dados.local}</span>}
               </div>
             )}
           </div>
-          <button className="fechar" onClick={aoFechar} aria-label="Fechar">×</button>
+          <button className="botao-icone" onClick={aoFechar} aria-label="Fechar">
+            <Icone nome="fechar" />
+          </button>
         </div>
 
-        {ativo.isPending && <p className="aviso">Carregando ficha…</p>}
-        {ativo.isError && <p className="erro">{(ativo.error as Error).message}</p>}
-
-        {form && dados && (
-          <>
-            <div className="secao" style={{ borderTop: 0, marginTop: 18, paddingTop: 0 }}>
-              <label className="rotulo" htmlFor="f-nome">Equipamento</label>
-              <input
-                id="f-nome"
-                ref={primeiroCampo}
-                className="campo"
-                value={form.nome}
-                placeholder="Ex.: Monitor 24 polegadas"
-                onChange={(e) => setForm({ ...form, nome: e.target.value })}
-              />
-
-              <div className="dupla">
-                <div>
-                  <label className="rotulo" htmlFor="f-cat">Categoria</label>
-                  <input
-                    id="f-cat"
-                    className="campo"
-                    value={form.categoria}
-                    onChange={(e) => setForm({ ...form, categoria: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="rotulo" htmlFor="f-local">Local</label>
-                  <input
-                    id="f-local"
-                    className="campo"
-                    value={form.local}
-                    onChange={(e) => setForm({ ...form, local: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="dupla">
-                <div>
-                  <label className="rotulo" htmlFor="f-status">Status</label>
-                  <select
-                    id="f-status"
-                    className="campo"
-                    value={form.status}
-                    onChange={(e) =>
-                      setForm({ ...form, status: e.target.value as StatusAtivo })
-                    }
-                  >
-                    {Object.entries(ROTULO_STATUS).map(([valor, rotulo]) => (
-                      <option key={valor} value={valor}>{rotulo}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="rotulo" htmlFor="f-resp">Responsável</label>
-                  <select
-                    id="f-resp"
-                    className="campo"
-                    value={ativo.data?.responsavelId ?? ""}
-                    onChange={(e) => atribuir.mutate(e.target.value || null)}
-                  >
-                    <option value="">Ninguém</option>
-                    {(responsaveis.data ?? [])
-                      .filter((r) => r.ativo)
-                      .map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.nome}{r.email ? "" : " (sem e-mail)"}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              </div>
-
-              <label className="rotulo" htmlFor="f-obs">Observações</label>
-              <textarea
-                id="f-obs"
-                className="campo"
-                rows={3}
-                value={form.obs}
-                onChange={(e) => setForm({ ...form, obs: e.target.value })}
-              />
-
-              {erro && <p className="erro">{erro}</p>}
-
-              <div className="acoes">
-                <button
-                  className="botao principal"
-                  disabled={!mudou || salvar.isPending}
-                  onClick={() => salvar.mutate(form)}
-                >
-                  {salvar.isPending ? "Salvando…" : "Salvar alterações"}
-                </button>
-                <span className="espaco" />
-                <span style={{ fontSize: 12, color: "var(--fraco)" }}>
-                  {mudou ? "Alterações não salvas" : "Atualizado em " + formatarData(dados.atualizadoEm)}
-                </span>
-              </div>
+        <div className="gaveta-corpo">
+          {ativo.isPending && (
+            <div className="pilha" style={{ marginTop: 22 }} aria-label="Carregando ficha">
+              <span className="esqueleto" style={{ width: "30%" }} />
+              <span className="esqueleto" style={{ height: 40 }} />
+              <span className="esqueleto" style={{ width: "40%", marginTop: 8 }} />
+              <span className="esqueleto" style={{ height: 40 }} />
             </div>
+          )}
+          {ativo.isError && <p className="erro">{(ativo.error as Error).message}</p>}
 
-            <div className="secao">
-              <h3>Etiqueta do produto</h3>
-              {dados.serial ? (
-                <div className="caixa-serial">
-                  <span className="valor">{dados.serial}</span>
-                  <button
-                    className="botao discreto"
-                    disabled={desvincular.isPending}
-                    onClick={() => desvincular.mutate()}
-                  >
-                    Remover
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <p style={{ margin: "0 0 10px", color: "var(--fraco)", fontSize: 14 }}>
-                    Nenhuma etiqueta de fabricante vinculada. Depois de vincular, este
-                    ativo pode ser encontrado pelos dois códigos.
-                  </p>
-                  <div style={{ display: "flex", gap: 8 }}>
+          {form && dados && (
+            <>
+              <section className="secao primeira">
+                <label className="rotulo" htmlFor="f-nome">Equipamento</label>
+                <input
+                  id="f-nome"
+                  className="campo"
+                  value={form.nome}
+                  placeholder="Ex.: Monitor 24 polegadas"
+                  onChange={(e) => setForm({ ...form, nome: e.target.value })}
+                />
+
+                <div className="dupla">
+                  <div>
+                    <label className="rotulo" htmlFor="f-cat">Categoria</label>
                     <input
+                      id="f-cat"
                       className="campo"
-                      placeholder="Serial ou part number"
-                      value={serialNovo}
-                      onChange={(e) => setSerialNovo(e.target.value)}
+                      value={form.categoria}
+                      onChange={(e) => setForm({ ...form, categoria: e.target.value })}
                     />
-                    <button
-                      className="botao"
-                      disabled={serialNovo.trim().length < 3 || vincular.isPending}
-                      onClick={() => vincular.mutate(serialNovo.trim())}
+                  </div>
+                  <div>
+                    <label className="rotulo" htmlFor="f-local">Local</label>
+                    <input
+                      id="f-local"
+                      className="campo"
+                      value={form.local}
+                      onChange={(e) => setForm({ ...form, local: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="dupla">
+                  <div>
+                    <label className="rotulo" htmlFor="f-status">Status</label>
+                    <select
+                      id="f-status"
+                      className="campo"
+                      value={form.status}
+                      onChange={(e) =>
+                        setForm({ ...form, status: e.target.value as StatusAtivo })
+                      }
                     >
-                      Vincular
+                      {Object.entries(ROTULO_STATUS).map(([valor, rotulo]) => (
+                        <option key={valor} value={valor}>{rotulo}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="rotulo" htmlFor="f-resp">Responsável</label>
+                    <select
+                      id="f-resp"
+                      className="campo"
+                      value={dados.responsavelId ?? ""}
+                      disabled={atribuir.isPending}
+                      onChange={(e) => atribuir.mutate(e.target.value || null)}
+                    >
+                      <option value="">Ninguém</option>
+                      {/* O atual aparece mesmo antes da lista chegar. */}
+                      {dados.responsavelId && !responsaveis.data && (
+                        <option value={dados.responsavelId}>{dados.responsavel}</option>
+                      )}
+                      {(responsaveis.data ?? [])
+                        .filter((r) => r.ativo)
+                        .map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.nome}{r.email ? "" : " (sem e-mail)"}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </div>
+
+                <label className="rotulo" htmlFor="f-obs">Observações</label>
+                <textarea
+                  id="f-obs"
+                  className="campo"
+                  rows={3}
+                  value={form.obs}
+                  onChange={(e) => setForm({ ...form, obs: e.target.value })}
+                />
+
+                {erro && <p className="erro" role="alert">{erro}</p>}
+
+                <div className="acoes">
+                  <button
+                    className="botao principal"
+                    disabled={!mudou || salvar.isPending}
+                    onClick={() => salvar.mutate(form)}
+                  >
+                    {salvar.isPending ? "Salvando…" : "Salvar alterações"}
+                  </button>
+                  <span className="espaco" />
+                  <span className={"situacao" + (mudou ? " pendente" : "")}>
+                    {mudou
+                      ? "Alterações não salvas"
+                      : "Atualizado em " + formatarData(dados.atualizadoEm)}
+                  </span>
+                </div>
+              </section>
+
+              <section className="secao">
+                <h3>Etiqueta do produto</h3>
+                {dados.serial ? (
+                  <div className="caixa-serial">
+                    <span className="valor">{dados.serial}</span>
+                    <button
+                      className="botao discreto sm"
+                      disabled={desvincular.isPending}
+                      onClick={() => desvincular.mutate()}
+                    >
+                      Remover
                     </button>
                   </div>
-                </>
-              )}
-            </div>
+                ) : (
+                  <>
+                    <p className="explica">
+                      Nenhuma etiqueta de fabricante vinculada. Depois de vincular, este
+                      ativo pode ser encontrado pelos dois códigos.
+                    </p>
+                    <div className="grupo-campo">
+                      <input
+                        className="campo"
+                        placeholder="Serial ou part number"
+                        value={serialNovo}
+                        onChange={(e) => setSerialNovo(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && serialNovo.trim().length >= 3) {
+                            vincular.mutate(serialNovo.trim());
+                          }
+                        }}
+                      />
+                      <button
+                        className="botao"
+                        disabled={serialNovo.trim().length < 3 || vincular.isPending}
+                        onClick={() => vincular.mutate(serialNovo.trim())}
+                      >
+                        Vincular
+                      </button>
+                    </div>
+                  </>
+                )}
+              </section>
 
-            <div className="secao">
-              <h3>Histórico</h3>
-              {historico.isPending && <p className="vazio">Carregando…</p>}
-              {historico.data?.length === 0 && (
-                <p className="vazio">Nada registrado ainda para esta etiqueta.</p>
-              )}
-              <ul className="linha-tempo">
-                {(historico.data ?? []).map((e) => (
-                  <li key={e.id}>
-                    <div className="quando">
-                      {formatarData(e.ocorridoEm)} · {e.usuario?.nome ?? "—"}
-                    </div>
-                    <div className="mudanca">
-                      {ROTULO_EVENTO[e.tipo] ?? e.tipo}
-                      {e.campo && ROTULO_CAMPO[e.campo] && e.tipo === "EDICAO"
-                        ? ": " + ROTULO_CAMPO[e.campo]
-                        : ""}
-                    </div>
-                    {e.campo && (
-                      <div style={{ fontSize: 14 }}>
-                        <span className="de">{mostrarValor(e.campo, e.de)}</span>
-                        {"  →  "}
-                        <strong>{mostrarValor(e.campo, e.para)}</strong>
+              <section className="secao">
+                <h3>Histórico</h3>
+                {historico.isPending && (
+                  <div className="pilha">
+                    <span className="esqueleto" style={{ width: "50%" }} />
+                    <span className="esqueleto" style={{ width: "70%" }} />
+                  </div>
+                )}
+                {historico.data?.length === 0 && (
+                  <p className="vazio">Nada registrado ainda para esta etiqueta.</p>
+                )}
+                <ol className="linha-tempo">
+                  {(historico.data ?? []).map((e) => (
+                    <li key={e.id} className={"evento-" + e.tipo}>
+                      <div className="mudanca">
+                        {ROTULO_EVENTO[e.tipo] ?? e.tipo}
+                        {e.campo && ROTULO_CAMPO[e.campo] && e.tipo === "EDICAO"
+                          ? ": " + ROTULO_CAMPO[e.campo]
+                          : ""}
                       </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </>
-        )}
+                      {e.campo && (
+                        <div className="de-para">
+                          <span className="de">{mostrarValor(e.campo, e.de)}</span>
+                          <Icone nome="direita" tamanho={14} />
+                          <strong>{mostrarValor(e.campo, e.para)}</strong>
+                        </div>
+                      )}
+                      <div className="quando">
+                        {formatarData(e.ocorridoEm)} · {e.usuario?.nome ?? "—"}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            </>
+          )}
+        </div>
       </aside>
     </>
   );

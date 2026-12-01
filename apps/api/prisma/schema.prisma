@@ -159,6 +159,9 @@ model Ativo {
   @@index([status])
   @@index([local])
   @@index([categoria])
+  // O Postgres não indexa chave estrangeira sozinho. Sem isto, contar os
+  // equipamentos de cada responsável lê a tabela inteira.
+  @@index([responsavelId])
 }
 
 /// Log append-only. Nunca sofre UPDATE nem DELETE: o estado atual do
@@ -229,4 +232,6 @@ model ConferenciaItem {
   vistoEm DateTime @default(now())
 
   @@unique([conferenciaId, ativoCodigo])
+  // A lista "já conferidos" sai do mais recente para o mais antigo.
+  @@index([conferenciaId, vistoEm(sort: Desc)])
 }

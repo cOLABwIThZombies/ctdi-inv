@@ -3,10 +3,7 @@ import { z } from "zod";
 export const Papel = z.enum(["OPERADOR", "ADMIN"]);
 export type Papel = z.infer<typeof Papel>;
 
-export const ROTULO_PAPEL: Record<Papel, string> = {
-  OPERADOR: "Operador",
-  ADMIN: "Administrador",
-};
+export { ROTULO_PAPEL } from "./rotulos";
 
 const email = z
   .string()

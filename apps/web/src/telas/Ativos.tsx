@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ROTULO_STATUS, type StatusAtivo } from "@ctdi/shared";
+import { useEffect, useRef, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ROTULO_STATUS, type StatusAtivo } from "@ctdi/shared/web";
 import { baixarArquivo, requisicao } from "../api/cliente";
-import { useSessao, useTrataExpiracao } from "../auth/sessao";
-import { Ficha } from "./Ficha";
+import { useSessao } from "../auth/sessao";
+import { Icone } from "../componentes/Icone";
+import { Ficha, consultaAtivo, consultaHistorico } from "./Ficha";
 import { BarraLote } from "./BarraLote";
-import "../lote.css";
+import "../ativos.css";
 
 type Ativo = {
   codigo: string;
@@ -19,12 +20,26 @@ type Ativo = {
 
 type Pagina = { itens: Ativo[]; total: number; pagina: number; tamanho: number };
 type Opcoes = { locais: string[]; categorias: string[] };
+type Filtro = { busca: string; status: string; local: string; semSerial: boolean };
 
 const TAMANHO = 50;
 
+function montarParametros(f: Filtro, pagina?: number) {
+  const p = new URLSearchParams();
+  if (f.busca) p.set("q", f.busca);
+  if (f.status) p.set("status", f.status);
+  if (f.local) p.set("local", f.local);
+  if (f.semSerial) p.set("semSerial", "true");
+  if (pagina !== undefined) {
+    p.set("pagina", String(pagina));
+    p.set("tamanho", String(TAMANHO));
+  }
+  return p.toString();
+}
+
 export function Ativos() {
   const { token } = useSessao();
-  const trataExpiracao = useTrataExpiracao();
+  const fila = useQueryClient();
 
   const [busca, setBusca] = useState("");
   const [buscaAtrasada, setBuscaAtrasada] = useState("");
@@ -33,69 +48,105 @@ export function Ativos() {
   const [semSerial, setSemSerial] = useState(false);
   const [pagina, setPagina] = useState(1);
   const [aberto, setAberto] = useState<string | null>(null);
-  const [marcados, setMarcados] = useState<string[]>([]);
+  const [marcados, setMarcados] = useState<Set<string>>(() => new Set());
   const [baixando, setBaixando] = useState(false);
   const [erroDownload, setErroDownload] = useState<string | null>(null);
+  const espera = useRef<number>();
 
   useEffect(() => {
     const t = setTimeout(() => {
-      setBuscaAtrasada(busca);
+      setBuscaAtrasada(busca.trim());
       setPagina(1);
     }, 300);
     return () => clearTimeout(t);
   }, [busca]);
 
-  const parametros = new URLSearchParams();
-  if (buscaAtrasada) parametros.set("q", buscaAtrasada);
-  if (status) parametros.set("status", status);
-  if (local) parametros.set("local", local);
-  if (semSerial) parametros.set("semSerial", "true");
-  parametros.set("pagina", String(pagina));
-  parametros.set("tamanho", String(TAMANHO));
+  const filtro: Filtro = { busca: buscaAtrasada, status, local, semSerial };
+  const chave = montarParametros(filtro, pagina);
+  const filtrando = !!(buscaAtrasada || status || local || semSerial);
+
+  const buscarPagina = (parametros: string) =>
+    requisicao<Pagina>("/ativos?" + parametros, { token });
 
   const consulta = useQuery({
-    queryKey: ["ativos", parametros.toString()],
-    queryFn: () => requisicao<Pagina>("/ativos?" + parametros.toString(), { token }),
+    queryKey: ["ativos", chave],
+    queryFn: () => buscarPagina(chave),
+    // Ao trocar de página ou de filtro, a lista anterior fica na tela
+    // (esmaecida) até a nova chegar, em vez de sumir e piscar.
+    placeholderData: keepPreviousData,
   });
 
   const opcoes = useQuery({
     queryKey: ["opcoes"],
     queryFn: () => requisicao<Opcoes>("/ativos/opcoes", { token }),
+    staleTime: 5 * 60_000,
   });
-
-  useEffect(() => {
-    if (consulta.error) trataExpiracao(consulta.error);
-  }, [consulta.error]);
 
   // Trocar de página ou de filtro limpa a seleção: manter marcado o que
   // saiu da tela leva a aplicar mudança em coisa que ninguém está vendo.
   useEffect(() => {
-    setMarcados([]);
-  }, [parametros.toString()]);
+    setMarcados(new Set());
+  }, [chave]);
 
   const dados = consulta.data;
   const ultimaPagina = dados ? Math.max(1, Math.ceil(dados.total / dados.tamanho)) : 1;
   const daPagina = dados?.itens.map((a) => a.codigo) ?? [];
-  const todosMarcados = daPagina.length > 0 && daPagina.every((c) => marcados.includes(c));
+  const todosMarcados = daPagina.length > 0 && daPagina.every((c) => marcados.has(c));
+  const algunsMarcados = !todosMarcados && daPagina.some((c) => marcados.has(c));
+
+  // Busca a próxima página enquanto a pessoa lê esta: o "Próxima" abre na hora.
+  const chaveProxima =
+    dados && !consulta.isPlaceholderData && pagina < ultimaPagina
+      ? montarParametros(filtro, pagina + 1)
+      : null;
+  useEffect(() => {
+    if (!chaveProxima) return;
+    fila.prefetchQuery({
+      queryKey: ["ativos", chaveProxima],
+      queryFn: () => buscarPagina(chaveProxima),
+    });
+    // buscarPagina só muda com o token, que já reinicia a tela.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chaveProxima, fila]);
+
+  // Ao parar o mouse sobre uma linha, a ficha já começa a ser buscada.
+  function preverFicha(codigo: string) {
+    window.clearTimeout(espera.current);
+    espera.current = window.setTimeout(() => {
+      fila.prefetchQuery(consultaAtivo(codigo, token));
+      fila.prefetchQuery(consultaHistorico(codigo, token));
+    }, 120);
+  }
+  function esquecerPrevisao() {
+    window.clearTimeout(espera.current);
+  }
+  useEffect(() => () => window.clearTimeout(espera.current), []);
 
   function alternar(codigo: string) {
-    setMarcados((atuais) =>
-      atuais.includes(codigo)
-        ? atuais.filter((c) => c !== codigo)
-        : [...atuais, codigo]
-    );
+    setMarcados((atuais) => {
+      const novos = new Set(atuais);
+      if (novos.has(codigo)) novos.delete(codigo);
+      else novos.add(codigo);
+      return novos;
+    });
+  }
+
+  function limparFiltros() {
+    setBusca("");
+    setBuscaAtrasada("");
+    setStatus("");
+    setLocal("");
+    setSemSerial(false);
+    setPagina(1);
   }
 
   async function exportar() {
     setErroDownload(null);
     setBaixando(true);
     try {
-      const p = new URLSearchParams(parametros);
-      p.delete("pagina");
-      p.delete("tamanho");
       const hoje = new Date().toISOString().slice(0, 10);
       await baixarArquivo(
-        "/ativos/exportar?" + p.toString(),
+        "/ativos/exportar?" + montarParametros(filtro),
         "ativos-ctdi-" + hoje + ".csv",
         token
       );
@@ -106,16 +157,44 @@ export function Ativos() {
     }
   }
 
+  const inicio = dados && dados.total > 0 ? (dados.pagina - 1) * dados.tamanho + 1 : 0;
+  const fim = dados ? Math.min(dados.pagina * dados.tamanho, dados.total) : 0;
+  const atualizando = consulta.isFetching && !consulta.isPending;
+
   return (
-    <>
+    <div className="pagina">
+      <div className="cabecalho-pagina">
+        <div>
+          <h1>Ativos</h1>
+          <p>
+            {dados
+              ? dados.total.toLocaleString("pt-BR") +
+                (dados.total === 1 ? " ativo" : " ativos") +
+                (filtrando ? " com estes filtros" : " no inventário")
+              : "Carregando inventário…"}
+            {atualizando && <> <span className="girando" aria-label="Atualizando" /></>}
+          </p>
+        </div>
+        <span className="espaco" />
+        {erroDownload && <span className="recado falha" style={{ margin: 0 }}>{erroDownload}</span>}
+        <button className="botao" onClick={exportar} disabled={baixando}>
+          {baixando ? <span className="girando" /> : <Icone nome="baixar" tamanho={16} />}
+          {baixando ? "Gerando…" : "Exportar planilha"}
+        </button>
+      </div>
+
       <div className="cartao filtros">
-        <input
-          className="campo"
-          placeholder="Buscar por código, serial, nome, local ou responsável"
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          aria-label="Buscar ativos"
-        />
+        <div className="com-icone">
+          <Icone nome="busca" tamanho={17} />
+          <input
+            className="campo"
+            type="search"
+            placeholder="Buscar por código, serial, nome, local ou responsável"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            aria-label="Buscar ativos"
+          />
+        </div>
         <select
           className="campo"
           value={status}
@@ -148,112 +227,141 @@ export function Ativos() {
         </label>
       </div>
 
-      <div className="acoes-lista">
-        <span style={{ color: "var(--fraco)", fontSize: 14 }}>
-          {dados ? dados.total + (dados.total === 1 ? " ativo" : " ativos") : "…"}
-        </span>
-        <span className="espaco" />
-        {erroDownload && <span style={{ fontSize: 13 }}>{erroDownload}</span>}
-        <button className="botao discreto" onClick={exportar} disabled={baixando}>
-          {baixando ? "Gerando…" : "Exportar planilha"}
-        </button>
-      </div>
-
-      <div className="cartao">
-        {consulta.isError && <p className="aviso">{(consulta.error as Error).message}</p>}
-        {consulta.isPending && <p className="aviso">Carregando ativos…</p>}
-
-        {dados && dados.itens.length === 0 && (
-          <p className="aviso">
-            Nenhum ativo corresponde a esses filtros. Limpe a busca para ver todos.
-          </p>
+      <div className="cartao lista-ativos">
+        {consulta.isError && !dados && (
+          <p className="erro" style={{ margin: 16 }}>{(consulta.error as Error).message}</p>
         )}
 
-        {dados && dados.itens.length > 0 && (
-          <table className="tabela">
+        {dados && dados.itens.length === 0 && (
+          <div className="estado-vazio">
+            <Icone nome="caixa" tamanho={34} />
+            <b>Nenhum ativo encontrado</b>
+            <p>
+              {filtrando
+                ? "Nenhum ativo corresponde a esses filtros."
+                : "O inventário ainda não tem ativos cadastrados."}
+            </p>
+            {filtrando && (
+              <button className="botao discreto sm" style={{ marginTop: 8 }} onClick={limparFiltros}>
+                Limpar filtros
+              </button>
+            )}
+          </div>
+        )}
+
+        {(consulta.isPending || (dados && dados.itens.length > 0)) && (
+          <table className={"tabela" + (consulta.isPlaceholderData ? " esmaecida" : "")}>
             <thead>
               <tr>
                 <th className="col-marcar">
                   <input
                     type="checkbox"
                     checked={todosMarcados}
-                    onChange={(e) =>
-                      setMarcados(e.target.checked ? daPagina : [])
-                    }
+                    ref={(el) => { if (el) el.indeterminate = algunsMarcados; }}
+                    disabled={!dados}
+                    onChange={(e) => setMarcados(new Set(e.target.checked ? daPagina : []))}
                     aria-label="Selecionar todos desta página"
                   />
                 </th>
-                <th style={{ width: 110 }}>Etiqueta</th>
+                <th style={{ width: 120 }}>Etiqueta</th>
                 <th>Equipamento</th>
                 <th className="esconde-mobile">Local</th>
                 <th className="esconde-mobile">Etiqueta do produto</th>
-                <th style={{ width: 130 }}>Status</th>
+                <th style={{ width: 140 }}>Status</th>
               </tr>
             </thead>
             <tbody>
-              {dados.itens.map((a) => (
-                <tr key={a.codigo}>
-                  <td className="col-marcar" onClick={(e) => e.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={marcados.includes(a.codigo)}
-                      onChange={() => alternar(a.codigo)}
-                      aria-label={"Selecionar " + a.codigo}
-                    />
-                  </td>
-                  <td className="clicavel" onClick={() => setAberto(a.codigo)}>
-                    <span className="codigo">{a.codigo}</span>
-                  </td>
-                  <td className="clicavel" onClick={() => setAberto(a.codigo)}>
-                    {a.nome || <span className="vazio">sem nome</span>}
-                    {a.responsavel && (
-                      <div style={{ fontSize: 13, color: "var(--fraco)" }}>
-                        {a.responsavel}
-                      </div>
-                    )}
-                  </td>
-                  <td className="esconde-mobile clicavel" onClick={() => setAberto(a.codigo)}>
-                    {a.local || <span className="vazio">—</span>}
-                  </td>
-                  <td className="esconde-mobile serial clicavel" onClick={() => setAberto(a.codigo)}>
-                    {a.serial || <span className="vazio">não vinculada</span>}
-                  </td>
-                  <td className="clicavel" onClick={() => setAberto(a.codigo)}>
-                    <span className={"selo " + a.status}>{ROTULO_STATUS[a.status]}</span>
-                  </td>
-                </tr>
-              ))}
+              {consulta.isPending &&
+                Array.from({ length: 8 }, (_, i) => (
+                  <tr key={i} aria-hidden="true">
+                    <td className="col-marcar" />
+                    <td><span className="esqueleto" style={{ width: 56 }} /></td>
+                    <td><span className="esqueleto" style={{ width: 40 + ((i * 23) % 45) + "%" }} /></td>
+                    <td className="esconde-mobile"><span className="esqueleto" style={{ width: "60%" }} /></td>
+                    <td className="esconde-mobile"><span className="esqueleto" style={{ width: "70%" }} /></td>
+                    <td><span className="esqueleto" style={{ width: 84, height: 22, borderRadius: 99 }} /></td>
+                  </tr>
+                ))}
+
+              {dados?.itens.map((a) => {
+                const marcado = marcados.has(a.codigo);
+                return (
+                  <tr
+                    key={a.codigo}
+                    className={"clicavel" + (marcado ? " marcado" : "")}
+                    onClick={() => setAberto(a.codigo)}
+                    onMouseEnter={() => preverFicha(a.codigo)}
+                    onMouseLeave={esquecerPrevisao}
+                  >
+                    <td className="col-marcar" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={marcado}
+                        onChange={() => alternar(a.codigo)}
+                        aria-label={"Selecionar " + a.codigo}
+                      />
+                    </td>
+                    <td>
+                      <button
+                        className="botao-codigo"
+                        onClick={(e) => { e.stopPropagation(); setAberto(a.codigo); }}
+                        aria-label={"Abrir ficha do ativo " + a.codigo}
+                      >
+                        <span className="codigo">{a.codigo}</span>
+                      </button>
+                    </td>
+                    <td>
+                      {a.nome || <span className="vazio">sem nome</span>}
+                      {a.responsavel && <span className="secundario">{a.responsavel}</span>}
+                    </td>
+                    <td className="esconde-mobile">
+                      {a.local || <span className="vazio">—</span>}
+                    </td>
+                    <td className="esconde-mobile serial">
+                      {a.serial || <span className="vazio">não vinculada</span>}
+                    </td>
+                    <td>
+                      <span className={"selo " + a.status}>{ROTULO_STATUS[a.status]}</span>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
 
-        <BarraLote selecionados={marcados} aoLimpar={() => setMarcados([])} />
+        <BarraLote selecionados={[...marcados]} aoLimpar={() => setMarcados(new Set())} />
 
-        {dados && (
+        {dados && dados.total > 0 && (
           <div className="paginacao">
             <span>
-              {dados.total > 0 && "página " + dados.pagina + " de " + ultimaPagina}
+              Mostrando <b>{inicio}–{fim}</b> de <b>{dados.total.toLocaleString("pt-BR")}</b>
             </span>
             <span className="espaco" />
+            <span className="esconde-mobile">página {dados.pagina} de {ultimaPagina}</span>
             <button
-              className="botao discreto"
+              className="botao discreto sm"
               onClick={() => setPagina((p) => p - 1)}
               disabled={pagina <= 1}
+              aria-label="Página anterior"
             >
-              Anterior
+              <Icone nome="esquerda" tamanho={16} />
+              <span className="esconde-mobile">Anterior</span>
             </button>
             <button
-              className="botao discreto"
+              className="botao discreto sm"
               onClick={() => setPagina((p) => p + 1)}
               disabled={pagina >= ultimaPagina}
+              aria-label="Próxima página"
             >
-              Próxima
+              <span className="esconde-mobile">Próxima</span>
+              <Icone nome="direita" tamanho={16} />
             </button>
           </div>
         )}
       </div>
 
       {aberto && <Ficha codigo={aberto} aoFechar={() => setAberto(null)} />}
-    </>
+    </div>
   );
 }
