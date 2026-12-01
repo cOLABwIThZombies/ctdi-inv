@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ROTULO_STATUS, type StatusAtivo } from "@ctdi/shared/web";
+import { ROTULO_STATUS, formatarTelefone, type StatusAtivo } from "@ctdi/shared/web";
 import { baixarArquivo, requisicao } from "../api/cliente";
 import { useSessao } from "../auth/sessao";
 import { Icone } from "../componentes/Icone";
@@ -16,6 +16,7 @@ type Ativo = {
   local: string | null;
   status: StatusAtivo;
   responsavel: string | null;
+  telefone: string | null;
 };
 
 type Pagina = { itens: Ativo[]; total: number; pagina: number; tamanho: number };
@@ -189,7 +190,7 @@ export function Ativos() {
           <input
             className="campo"
             type="search"
-            placeholder="Buscar por código, serial, nome, local ou responsável"
+            placeholder="Buscar por código, serial, nome, local, responsável ou linha"
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
             aria-label="Buscar ativos"
@@ -312,7 +313,18 @@ export function Ativos() {
                     </td>
                     <td>
                       {a.nome || <span className="vazio">sem nome</span>}
-                      {a.responsavel && <span className="secundario">{a.responsavel}</span>}
+                      {(a.responsavel || a.telefone) && (
+                        <span className="secundario">
+                          {a.responsavel}
+                          {a.responsavel && a.telefone && " · "}
+                          {a.telefone && (
+                            <span className="linha-chip" title="Número da linha (chip)">
+                              <Icone nome="telefone" tamanho={12} />
+                              {formatarTelefone(a.telefone)}
+                            </span>
+                          )}
+                        </span>
+                      )}
                     </td>
                     <td className="esconde-mobile">
                       {a.local || <span className="vazio">—</span>}

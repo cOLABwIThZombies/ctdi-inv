@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
+import { formatarTelefone } from "@ctdi/shared/web";
 import { requisicao } from "../api/cliente";
 import { Assinatura } from "../componentes/Assinatura";
 import { Icone } from "../componentes/Icone";
@@ -12,6 +13,7 @@ type Item = {
   nome: string;
   local: string | null;
   status: string;
+  telefone?: string | null;
 };
 
 type Termo = {
@@ -73,6 +75,8 @@ export function Assinar() {
 
   const t = termo.data!;
   const assinado = !!t.assinadoEm;
+  // A coluna da linha só aparece quando algum item tem chip.
+  const temLinha = t.itens.some((i) => !!i.telefone);
 
   return (
     <div className="folha">
@@ -115,6 +119,7 @@ export function Assinar() {
             <th>Etiqueta</th>
             <th>Equipamento</th>
             <th>Série</th>
+            {temLinha && <th>Linha</th>}
             <th>Local</th>
           </tr>
         </thead>
@@ -124,6 +129,9 @@ export function Assinar() {
               <td className="mono">{i.codigo}</td>
               <td>{i.nome || "—"}</td>
               <td className="mono">{i.serial ?? "—"}</td>
+              {temLinha && (
+                <td className="mono">{i.telefone ? formatarTelefone(i.telefone) : "—"}</td>
+              )}
               <td>{i.local ?? "—"}</td>
             </tr>
           ))}

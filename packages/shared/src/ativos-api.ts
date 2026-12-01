@@ -1,5 +1,20 @@
 import { z } from "zod";
 import { StatusAtivo, normalizarCodigo, serialProduto } from "./ativo";
+import { normalizarTelefone, telefoneValido } from "./telefone";
+
+/**
+ * Número da linha (chip). Aceita qualquer formatação e guarda só os
+ * dígitos; texto vazio apaga o número.
+ */
+const telefoneLinha = z
+  .string()
+  .max(40)
+  .transform(normalizarTelefone)
+  .refine(
+    (d) => d === "" || telefoneValido(d),
+    "Número de telefone inválido: use de 8 a 13 dígitos, com DDD"
+  )
+  .transform((d) => (d === "" ? null : d));
 
 /** Campos editáveis. Código e serial têm rotas próprias e não entram aqui. */
 export const AtualizarAtivo = z
@@ -10,6 +25,7 @@ export const AtualizarAtivo = z
     status: StatusAtivo.optional(),
     responsavel: z.string().max(80).nullish(),
     obs: z.string().max(2000).nullish(),
+    telefone: telefoneLinha.nullish(),
   })
   .refine((o) => Object.keys(o).length > 0, "Nada para atualizar");
 export type AtualizarAtivo = z.infer<typeof AtualizarAtivo>;

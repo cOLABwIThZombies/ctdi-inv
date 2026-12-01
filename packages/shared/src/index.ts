@@ -7,3 +7,4 @@ export * from "./conferencia";
 export * from "./biometria";
 export * from "./responsavel";
 export * from "./termo";
+export * from "./telefone";

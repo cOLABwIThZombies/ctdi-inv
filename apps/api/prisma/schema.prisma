@@ -148,6 +148,10 @@ model Ativo {
   responsavelId  String?
   responsavelRef Responsavel? @relation(fields: [responsavelId], references: [id], onDelete: SetNull)
 
+  /// Número da linha (chip) de celular, telefone, tablet ou modem, só
+  /// com dígitos. Único: o mesmo chip não pode constar em dois aparelhos.
+  telefone String? @unique
+
   obs         String?
 
   criadoEm     DateTime @default(now())

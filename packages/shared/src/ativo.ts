@@ -49,6 +49,8 @@ export const Ativo = z.object({
   local: z.string().max(60).nullable(),
   status: StatusAtivo,
   responsavel: z.string().max(80).nullable(),
+  /** Número da linha (chip), só dígitos. Só faz sentido em aparelho com chip. */
+  telefone: z.string().max(13).nullable().default(null),
   obs: z.string().max(2000).nullable(),
   criadoEm: z.string().datetime(),
   atualizadoEm: z.string().datetime(),

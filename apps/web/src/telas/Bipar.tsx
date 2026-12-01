@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ROTULO_STATUS,
   ehEtiquetaCtdi,
+  formatarTelefone,
   lerEtiquetaProduto,
   normalizarCodigo,
   type LeituraProduto,
@@ -21,6 +22,7 @@ type Ativo = {
   nome: string;
   local: string | null;
   status: StatusAtivo;
+  telefone?: string | null;
 };
 
 type Modo = "consulta" | "vinculo";
@@ -326,6 +328,12 @@ export function Bipar() {
             {ativo.local || "sem local"}
             {ativo.serial ? " · " + ativo.serial : " · sem etiqueta de produto"}
           </div>
+          {ativo.telefone && (
+            <div className="detalhe linha-chip" style={{ marginTop: 4 }}>
+              <Icone nome="telefone" tamanho={14} />
+              Linha {formatarTelefone(ativo.telefone)}
+            </div>
+          )}
 
           <span className="sobretitulo" style={{ marginTop: 18 }}>Mudar status</span>
           <div className="acoes-rapidas">

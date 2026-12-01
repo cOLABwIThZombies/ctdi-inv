@@ -8,6 +8,10 @@ import {
 } from "@tanstack/react-query";
 import {
   ROTULO_STATUS,
+  formatarTelefone,
+  normalizarTelefone,
+  telefoneValido,
+  usaChip,
   type ResponsavelResumo,
   type StatusAtivo,
 } from "@ctdi/shared/web";
@@ -25,6 +29,7 @@ type Ativo = {
   status: StatusAtivo;
   responsavel: string | null;
   responsavelId: string | null;
+  telefone: string | null;
   obs: string | null;
   atualizadoEm: string;
 };
@@ -57,6 +62,7 @@ const ROTULO_CAMPO: Record<string, string> = {
   responsavel: "Responsável",
   obs: "Observações",
   serial: "Etiqueta do produto",
+  telefone: "Linha (chip)",
 };
 
 /** Mesma chave e mesma busca em quem abre a ficha e em quem a antecipa. */
@@ -102,6 +108,7 @@ function formatarData(iso: string) {
 function mostrarValor(campo: string | null, valor: string | null) {
   if (valor === null || valor === "") return "vazio";
   if (campo === "status") return ROTULO_STATUS[valor as StatusAtivo] ?? valor;
+  if (campo === "telefone") return formatarTelefone(valor);
   return valor;
 }
 
@@ -112,6 +119,8 @@ type Formulario = {
   status: StatusAtivo;
   responsavel: string;
   obs: string;
+  /** Como aparece no campo; vira só dígitos ao salvar. */
+  telefone: string;
 };
 
 export function Ficha({ codigo, aoFechar }: { codigo: string; aoFechar: () => void }) {
@@ -155,6 +164,7 @@ export function Ficha({ codigo, aoFechar }: { codigo: string; aoFechar: () => vo
       status: d.status,
       responsavel: d.responsavel ?? "",
       obs: d.obs ?? "",
+      telefone: formatarTelefone(d.telefone),
     });
   }, [ativo.data]);
 
@@ -208,6 +218,7 @@ export function Ficha({ codigo, aoFechar }: { codigo: string; aoFechar: () => vo
           status: dados.status,
           responsavel: dados.responsavel || null,
           obs: dados.obs || null,
+          telefone: normalizarTelefone(dados.telefone) || null,
         },
       }),
     onSuccess: () => { setErro(null); atualizarTudo(); },
@@ -244,7 +255,16 @@ export function Ficha({ codigo, aoFechar }: { codigo: string; aoFechar: () => vo
       form.local !== (dados.local ?? "") ||
       form.status !== dados.status ||
       form.responsavel !== (dados.responsavel ?? "") ||
-      form.obs !== (dados.obs ?? ""));
+      form.obs !== (dados.obs ?? "") ||
+      normalizarTelefone(form.telefone) !== (dados.telefone ?? ""));
+
+  // A linha só interessa a aparelho com chip. O campo aparece assim que a
+  // categoria indicar isso (até enquanto ela é digitada), e nunca some de
+  // um ativo que já tem número gravado.
+  const digitosTelefone = form ? normalizarTelefone(form.telefone) : "";
+  const mostraTelefone =
+    !!form && (usaChip(form.categoria, form.nome) || !!form.telefone || !!dados?.telefone);
+  const telefoneIncompleto = digitosTelefone !== "" && !telefoneValido(digitosTelefone);
 
   return (
     <>
@@ -265,6 +285,12 @@ export function Ficha({ codigo, aoFechar }: { codigo: string; aoFechar: () => vo
               <div className="gaveta-selos">
                 <span className={"selo " + dados.status}>{ROTULO_STATUS[dados.status]}</span>
                 {dados.local && <span className="selo sem-ponto">{dados.local}</span>}
+                {dados.telefone && (
+                  <span className="selo sem-ponto linha-chip">
+                    <Icone nome="telefone" tamanho={12} />
+                    {formatarTelefone(dados.telefone)}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -316,6 +342,36 @@ export function Ficha({ codigo, aoFechar }: { codigo: string; aoFechar: () => vo
                     />
                   </div>
                 </div>
+
+                {mostraTelefone && (
+                  <div className="campo-telefone">
+                    <label className="rotulo" htmlFor="f-tel">Número da linha (chip)</label>
+                    <div className="com-icone">
+                      <Icone nome="telefone" tamanho={16} />
+                      <input
+                        id="f-tel"
+                        className={"campo" + (telefoneIncompleto ? " invalido" : "")}
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="off"
+                        placeholder="(11) 98765-4321"
+                        value={form.telefone}
+                        aria-invalid={telefoneIncompleto}
+                        aria-describedby="f-tel-dica"
+                        onChange={(e) => setForm({ ...form, telefone: e.target.value })}
+                        onBlur={() =>
+                          !telefoneIncompleto &&
+                          setForm({ ...form, telefone: formatarTelefone(form.telefone) })
+                        }
+                      />
+                    </div>
+                    <p id="f-tel-dica" className={"dica" + (telefoneIncompleto ? " alerta" : "")}>
+                      {telefoneIncompleto
+                        ? "Número incompleto: use de 8 a 13 dígitos, com DDD."
+                        : "O número do chip que está neste aparelho. Deixe vazio se ele estiver sem linha."}
+                    </p>
+                  </div>
+                )}
 
                 <div className="dupla">
                   <div>
@@ -372,7 +428,7 @@ export function Ficha({ codigo, aoFechar }: { codigo: string; aoFechar: () => vo
                 <div className="acoes">
                   <button
                     className="botao principal"
-                    disabled={!mudou || salvar.isPending}
+                    disabled={!mudou || telefoneIncompleto || salvar.isPending}
                     onClick={() => salvar.mutate(form)}
                   >
                     {salvar.isPending ? "Salvando…" : "Salvar alterações"}

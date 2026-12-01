@@ -17,6 +17,8 @@ export type ItemTermo = {
   nome: string;
   local: string | null;
   status: string;
+  /** Linha do chip. Ausente nos termos emitidos antes do campo existir. */
+  telefone?: string | null;
 };
 
 export type TermoPublico = {

@@ -55,6 +55,8 @@ export class TermosService {
       nome: a.nome,
       local: a.local,
       status: ROTULO_STATUS[a.status as keyof typeof ROTULO_STATUS] ?? a.status,
+      // Para celular, a linha faz parte do que a pessoa recebeu.
+      telefone: a.telefone,
     }));
 
     return this.prisma.termo.create({

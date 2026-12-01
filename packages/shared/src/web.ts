@@ -9,6 +9,7 @@
 export * from "./codigos";
 export * from "./rotulos";
 export * from "./etiqueta-produto";
+export * from "./telefone";
 
 export type { StatusAtivo, TipoEvento } from "./ativo";
 export type { Papel, UsuarioPublico, ConteudoToken } from "./auth";

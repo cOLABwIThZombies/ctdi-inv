@@ -7,7 +7,9 @@ import {
 import type { Prisma } from "@prisma/client";
 import {
   ROTULO_STATUS,
+  formatarTelefone,
   normalizarCodigo,
+  normalizarTelefone,
   type AtualizarAtivo,
   type CriarFaixa,
   type EdicaoEmLote,
@@ -24,6 +26,7 @@ const LIMITE_EXPORTACAO = 10000;
 const COLUNAS_CSV = [
   { chave: "codigo", titulo: "Etiqueta CTDI" },
   { chave: "serial", titulo: "Etiqueta do produto" },
+  { chave: "telefone", titulo: "Linha (chip)" },
   { chave: "nome", titulo: "Equipamento" },
   { chave: "categoria", titulo: "Categoria" },
   { chave: "local", titulo: "Local" },
@@ -57,6 +60,12 @@ export class AtivosService {
         { local: contem },
         { responsavel: contem },
       ];
+
+      // O número fica guardado só com dígitos; a busca também, para
+      // "98765-4321" achar a linha gravada como 11987654321. Com menos
+      // de quatro dígitos o resultado seria ruído.
+      const digitos = normalizarTelefone(f.q);
+      if (digitos.length >= 4) where.OR.push({ telefone: { contains: digitos } });
     }
 
     return where;
@@ -98,6 +107,7 @@ export class AtivosService {
         ...a,
         // Quem abre a planilha lê "Em uso", não "EM_USO".
         status: ROTULO_STATUS[a.status as StatusAtivo] ?? a.status,
+        telefone: formatarTelefone(a.telefone),
         atualizadoEm: a.atualizadoEm.toLocaleString("pt-BR"),
       }))
     );
@@ -148,12 +158,34 @@ export class AtivosService {
 
     if (eventos.length === 0) return atual;
 
-    const [ativo] = await this.prisma.$transaction([
-      this.prisma.ativo.update({ where: { codigo }, data: dados as any }),
-      this.prisma.evento.createMany({ data: eventos }),
-    ]);
+    // Um chip está em um aparelho só. Dizer em qual é o que permite à
+    // pessoa resolver: ou o número foi digitado errado, ou o chip mudou
+    // de aparelho e precisa sair do antigo primeiro.
+    if (dados.telefone && dados.telefone !== atual.telefone) {
+      const dono = await this.prisma.ativo.findUnique({
+        where: { telefone: dados.telefone },
+        select: { codigo: true },
+      });
+      if (dono && dono.codigo !== codigo) {
+        throw new ConflictException(
+          "Esse número de linha já está cadastrado no ativo " + dono.codigo
+        );
+      }
+    }
 
-    return ativo;
+    try {
+      const [ativo] = await this.prisma.$transaction([
+        this.prisma.ativo.update({ where: { codigo }, data: dados as any }),
+        this.prisma.evento.createMany({ data: eventos }),
+      ]);
+      return ativo;
+    } catch (e: any) {
+      // Dois aparelhos recebendo o mesmo número ao mesmo tempo.
+      if (e?.code === "P2002") {
+        throw new ConflictException("Esse número de linha já está em outro ativo");
+      }
+      throw e;
+    }
   }
 
   async vincular(bruto: string, serial: string, usuarioId: string) {

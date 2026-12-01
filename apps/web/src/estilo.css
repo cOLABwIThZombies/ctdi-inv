@@ -297,6 +297,8 @@ input[type="checkbox"] {
 .campo:hover { border-color: #a9bccb; }
 .campo:focus { outline: none; border-color: var(--ceu-forte); box-shadow: var(--anel); }
 .campo::placeholder { color: var(--sutil); }
+.campo.invalido { border-color: #e8a317; }
+.campo.invalido:focus { box-shadow: 0 0 0 3px rgba(232, 163, 23, 0.3); }
 select.campo {
   appearance: none;
   -webkit-appearance: none;
@@ -473,6 +475,16 @@ textarea.campo { resize: vertical; min-height: 84px; line-height: 1.45; }
 .tabela.esmaecida tbody { opacity: 0.55; }
 .serial { font-family: var(--mono); font-size: 13px; }
 .secundario { display: block; font-size: 13px; color: var(--fraco); margin-top: 1px; }
+
+/* Número da linha (chip) mostrado junto do equipamento. */
+.linha-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.linha-chip svg { flex: none; }
 .col-marcar { width: 44px; }
 
 /* ---------- abas segmentadas ---------- */

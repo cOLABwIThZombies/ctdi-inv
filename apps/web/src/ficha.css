@@ -46,6 +46,13 @@
 .secao .explica { margin: 0 0 10px; color: var(--fraco); font-size: 14px; }
 
 .dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+.campo-telefone .campo {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.campo-telefone .dica { margin: 6px 0 0; font-size: 12.5px; color: var(--fraco); }
+.campo-telefone .dica.alerta { color: var(--alerta); font-weight: 600; }
 .acoes { display: flex; gap: 8px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
 .acoes .espaco { flex: 1; }
 .situacao { font-size: 12.5px; color: var(--fraco); }
